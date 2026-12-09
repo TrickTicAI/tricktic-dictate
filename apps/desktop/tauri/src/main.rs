@@ -2,6 +2,8 @@
 #[macro_use]
 mod product;
 mod account;
+#[cfg(any(windows, target_os = "macos", test))]
+mod audio_retention;
 #[cfg(any(windows, target_os = "macos"))]
 mod capture;
 mod identity;

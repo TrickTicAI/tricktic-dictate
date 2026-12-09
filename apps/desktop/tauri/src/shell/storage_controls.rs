@@ -1,9 +1,7 @@
 //! Fixed local storage choices. Confirmation holds an opaque snapshot, never
 //! paths supplied by the WebView. A later recording is outside that snapshot.
 use super::*;
-use metrix_writer_api::recordings::RecordingStore;
 use serde::Serialize;
-use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Serialize, Clone)]
@@ -16,7 +14,7 @@ pub struct Preview {
     #[serde(skip)]
     ids: Vec<Uuid>,
 }
-fn idle(state: &Shell) -> Result<()> {
+pub(super) fn idle(state: &Shell) -> Result<()> {
     if state.capture.status()?.active
         || state.pending.lock().unwrap().is_some()
         || state.history_reload.load(Ordering::Acquire)
@@ -79,6 +77,13 @@ pub async fn storage_limit_set(window: WebviewWindow, gigabytes: u64) -> Result<
         .map_err(|e| e.message)?;
     serde_json::to_value(limit).map_err(|_| "Storage limit unavailable.".into())
 }
+/// The storage review in progress: its id and the signal that cancels it.
+pub struct Review(Uuid, tokio::sync::oneshot::Sender<()>);
+
+/// Reviews what a deletion would remove. It takes no maintenance lock and holds
+/// nothing a dictation waits on, so recording, import and transcription carry
+/// on while it reads a long history. The snapshot is what existed when the
+/// review began; storage_clear acts only on these ids and checks idle again.
 #[tauri::command]
 pub async fn storage_preview(
     window: WebviewWindow,
@@ -87,61 +92,92 @@ pub async fn storage_preview(
     history: bool,
 ) -> Result<Preview> {
     main_only(&window)?;
-    if before_ms.is_some_and(|date| date == 0 || date > storage::now()) {
+    let started_at = storage::now();
+    if before_ms.is_some_and(|date| date == 0 || date > started_at) {
         return Err("Choose a date through yesterday.".into());
     }
     if history && before_ms.is_none() {
         return Err("Use Delete all audio and transcripts for all history.".into());
     }
-    let _maintenance = state
-        .maintenance
-        .try_lock()
-        .map_err(|_| "Recording or history maintenance is in progress.")?;
     idle(&state)?;
-    let pipeline = metrix_writer_api::jobs::runtime()
-        .await
-        .map_err(|e| e.message)?;
-    let capture = state.capture.clone();
-    let native = tauri::async_runtime::spawn_blocking(move || capture.list())
-        .await
-        .map_err(|_| "Saved recordings unavailable.")??;
-    let mut ids = BTreeSet::new();
-    let eligible = |date| before_ms.is_none_or(|cutoff| date < cutoff);
-    for recording in native {
-        if eligible(recording.created_at_ms) {
-            ids.insert(recording.id);
-        }
+    // A recording started from here on is newer than the snapshot boundary.
+    let cutoff = before_ms.unwrap_or(started_at).min(started_at);
+    let id = Uuid::new_v4();
+    let (cancel, canceled) = tokio::sync::oneshot::channel();
+    // A new review replaces one still running, so an abandoned review (a
+    // closed panel, a reloaded page) never holds the next one up.
+    *state.storage_preview.lock().unwrap() = None;
+    if let Some(Review(_, previous)) = state
+        .storage_review
+        .lock()
+        .unwrap()
+        .replace(Review(id, cancel))
+    {
+        let _ = previous.send(());
     }
-    for recording in pipeline.recordings.list().await.map_err(|e| e.message)? {
-        if eligible(recording.metadata.created_at_ms) {
-            ids.insert(recording.metadata.id);
+    let finish = |state: &Shell| {
+        let mut review = state.storage_review.lock().unwrap();
+        if review.as_ref().is_some_and(|r| r.0 == id) {
+            *review = None;
         }
-    }
-    let all = pipeline.jobs.all().await.map_err(|e| e.message)?;
-    if history {
-        for job in &all {
-            // Audio may already have been deleted. Its retained metadata still
-            // gives the original date; never classify by a later retry's date.
-            if let Ok(recording) = pipeline.recordings.get(job.request.recording_id).await {
-                if eligible(recording.metadata.created_at_ms) {
-                    ids.insert(recording.metadata.id);
-                }
-            }
+    };
+    let selection = async {
+        let pipeline = metrix_writer_api::jobs::runtime()
+            .await
+            .map_err(|e| e.message)?;
+        let capture = state.capture.clone();
+        let native = async move {
+            let listed = tauri::async_runtime::spawn_blocking(move || capture.list())
+                .await
+                .map_err(|_| "Saved recordings unavailable.".to_owned())??;
+            Ok::<Vec<(Uuid, u64)>, String>(
+                listed
+                    .into_iter()
+                    .map(|r| (r.id, r.created_at_ms))
+                    .collect(),
+            )
+        };
+        pipeline
+            .select_storage(native, cutoff, history)
+            .await
+            .map_err(|e| e.message)
+    };
+    let selection = tokio::select! {
+        selection = selection => selection,
+        _ = canceled => Err("Review canceled.".to_owned()),
+    };
+    let selection = match selection {
+        Ok(selection) => selection,
+        Err(e) => {
+            finish(&state);
+            return Err(e);
         }
-    }
+    };
     let preview = Preview {
-        id: Uuid::new_v4(),
-        recordings: ids.len(),
-        jobs: all
-            .iter()
-            .filter(|j| ids.contains(&j.request.recording_id))
-            .count(),
+        id,
+        recordings: selection.ids.len(),
+        jobs: selection.jobs,
         history,
         before_ms,
-        ids: ids.into_iter().collect(),
+        ids: selection.ids,
     };
+    // Publish only while this review is still the current one.
+    let mut review = state.storage_review.lock().unwrap();
+    if review.as_ref().is_none_or(|r| r.0 != id) {
+        return Err("Review canceled.".into());
+    }
+    *review = None;
     *state.storage_preview.lock().unwrap() = Some(preview.clone());
     Ok(preview)
+}
+/// Stops a running review. Its result is never offered for confirmation.
+#[tauri::command]
+pub fn storage_preview_cancel(window: WebviewWindow, state: tauri::State<'_, Shell>) -> Result<()> {
+    main_only(&window)?;
+    if let Some(Review(_, cancel)) = state.storage_review.lock().unwrap().take() {
+        let _ = cancel.send(());
+    }
+    Ok(())
 }
 #[tauri::command]
 pub async fn storage_clear(

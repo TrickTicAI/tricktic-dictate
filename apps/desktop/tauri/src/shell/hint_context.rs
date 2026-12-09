@@ -38,7 +38,7 @@ async fn recent(hints: &[String]) -> Vec<String> {
         if let Ok(mut references) = pipeline.references.all().await {
             references
                 .retain(|r| r.source == metrix_writer_api::jobs::references::ReferenceSource::User);
-            references.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+            references.sort_by_key(|b| std::cmp::Reverse(b.updated_at_ms));
             for reference in references.iter().take(RECENT_REFERENCES) {
                 for term in mentioned(&reference.text, hints) {
                     if !out.contains(&term) {

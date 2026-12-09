@@ -46,6 +46,13 @@ extern "system" {
         descriptor: *mut Handle,
     ) -> u32;
     fn EqualSid(first: Handle, second: Handle) -> i32;
+    fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
+        descriptor: Handle,
+        revision: u32,
+        information: u32,
+        s: *mut *mut u16,
+        length: *mut u32,
+    ) -> i32;
     fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
         s: *const u16,
         revision: u32,
@@ -83,6 +90,53 @@ impl Drop for Descriptor {
             LocalFree(self.0);
         }
     }
+}
+
+/// The DACL `protect` sets: Owner Rights, full access, inherited by children,
+/// and protected from inheriting anything from the parent.
+const PROTECTED_DACL: &str = "D:P(A;OICI;FA;;;OW)";
+/// Whether `handle` already carries exactly the DACL `protect` sets. Windows
+/// adds the auto-inherited flag (`AI`) when it applies it, so `D:PAI` matches too.
+unsafe fn already_protected(handle: Handle) -> bool {
+    let null: Handle = std::ptr::null_mut();
+    let mut descriptor: Handle = null;
+    if GetSecurityInfo(
+        handle,
+        1,
+        4,
+        std::ptr::null_mut(),
+        null,
+        null,
+        null,
+        &mut descriptor,
+    ) != 0
+    {
+        return false;
+    }
+    let descriptor = Descriptor(descriptor);
+    let mut text: *mut u16 = std::ptr::null_mut();
+    let mut length = 0;
+    if ConvertSecurityDescriptorToStringSecurityDescriptorW(
+        descriptor.0,
+        1,
+        4,
+        &mut text,
+        &mut length,
+    ) == 0
+        || text.is_null()
+    {
+        return false;
+    }
+    let text = Descriptor(text.cast());
+    let mut end = 0;
+    while *text.0.cast::<u16>().add(end) != 0 {
+        end += 1;
+    }
+    let dacl = String::from_utf16_lossy(std::slice::from_raw_parts(text.0.cast::<u16>(), end));
+    dacl_matches(&dacl)
+}
+fn dacl_matches(dacl: &str) -> bool {
+    dacl == PROTECTED_DACL || dacl == "D:PAI(A;OICI;FA;;;OW)"
 }
 
 pub(super) fn protect(root: &Path) -> io::Result<()> {
@@ -138,12 +192,16 @@ pub(super) fn protect(root: &Path) -> io::Result<()> {
         if EqualSid(owner, user[0] as Handle) == 0 {
             return Err(denied());
         }
+        // Setting a DACL makes Windows rewrite the inherited entries of every
+        // file below it: tens of seconds on a large history, at every launch.
+        // A root that already has exactly this DACL is left alone; what is
+        // below it already inherits from it.
+        if already_protected(handle) {
+            return Ok(());
+        }
         // Owner Rights, full access, inherited by children; no Users/Everyone
         // entry and no inherited grants from a public custom parent.
-        let s: Vec<_> = "D:P(A;OICI;FA;;;OW)"
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
+        let s: Vec<_> = PROTECTED_DACL.encode_utf16().chain(Some(0)).collect();
         let mut descriptor = null;
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
             s.as_ptr(),

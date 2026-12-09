@@ -7,6 +7,7 @@ import { isMac } from './platform';
 import { Group } from './controls';
 import { size, storageLevel, storageWarning } from './storageBudget';
 import { StorageLimit } from './StorageLimit';
+import { AudioRetention } from './AudioRetention';
 
 interface Usage { data_bytes: number; data_limit_bytes: number; audio_bytes: number; models_bytes: number; state_bytes: number }
 interface Preview { id: string; recordings: number; jobs: number; history: boolean; before_ms: number | null }
@@ -39,10 +40,13 @@ export function StorageControls({ onDeleteEverything }: {
   const [preview, setPreview] = useState<Preview>();
   const [confirmAll, setConfirmAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const refresh = () => invoke<Usage>('storage_status').then(setUsage).catch(() => setStatus('Storage usage could not be measured. Try again in a moment.'));
   useEffect(() => { void refresh(); }, []);
   // A new choice withdraws a review made for the previous one.
   useEffect(() => { setPreview(undefined); setConfirmAll(false); setStatus(''); }, [what, from]);
+  // Leaving Settings mid-review stops it; the shell never offers its result.
+  useEffect(() => () => { void invoke('storage_preview_cancel').catch(() => {}); }, []);
 
   const idle = () => {
     if (!(window as Window & { writerCanDeleteHistory?: () => boolean }).writerCanDeleteHistory?.()) {
@@ -55,12 +59,14 @@ export function StorageControls({ onDeleteEverything }: {
     if (!idle()) return;
     setStatus('');
     if (what === 'history' && from === 'everything') { setConfirmAll(true); return; }
-    setBusy(true);
+    setBusy(true); setReviewing(true);
     const today = new Date(); today.setHours(0, 0, 0, 0);
     try { setPreview(await invoke<Preview>('storage_preview', { beforeMs: from === 'everything' ? null : today.getTime(), history: what === 'history' })); }
-    catch (cause) { setStatus(message(cause)); }
-    finally { setBusy(false); }
+    catch (cause) { const text = message(cause); if (text !== CANCELED) setStatus(text); }
+    finally { setBusy(false); setReviewing(false); }
   }
+  /** Stops the review; dictation never waits for it, so this only frees the panel. */
+  function cancelReview() { void invoke('storage_preview_cancel').catch(() => {}); }
   async function clear() {
     if (!preview || !idle()) return;
     setBusy(true); setStatus('');
@@ -123,6 +129,10 @@ export function StorageControls({ onDeleteEverything }: {
         </div>
       </Group>
 
+      <Group title="Automatic cleanup">
+        <AudioRetention />
+      </Group>
+
       <Group title="Free up space">
         <div className="storage-free">
           <div className="storage-choice">
@@ -142,11 +152,17 @@ export function StorageControls({ onDeleteEverything }: {
           <p className="storage-consequence">
             {consequence(what, from)} {from === 'before-today' && 'Today’s dictations stay, counted from midnight on this computer. '}Models, settings, the dictionary and provider keys always stay.
           </p>
-          {!preview && !confirmAll && (
+          {!preview && !confirmAll && !reviewing && (
             <div className="storage-actions">
               <button type="button" className="button danger" disabled={busy} onClick={() => void review()}>
                 <Trash2 size={15} aria-hidden /> Review what will be deleted…
               </button>
+            </div>
+          )}
+          {reviewing && (
+            <div className="storage-actions" role="status">
+              <span className="storage-note">Reviewing saved dictations… You can keep dictating meanwhile.</span>
+              <button type="button" className="button" onClick={cancelReview}>Cancel review</button>
             </div>
           )}
 
@@ -186,4 +202,5 @@ export function StorageControls({ onDeleteEverything }: {
     </>
   );
 }
+const CANCELED = 'Review canceled.';
 function message(cause: unknown) { return typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : 'Space could not be freed. Review and try again after recording and processing finish.'; }

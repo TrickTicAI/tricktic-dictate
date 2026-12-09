@@ -199,18 +199,50 @@ impl FileRecordingStore {
     /// Enumerate retained audio for the native desktop history. No HTTP listing
     /// is added to the private self-hosted prototype.
     pub async fn list(&self) -> Result<Vec<Recording>, ApiError> {
-        let mut entries = fs::read_dir(&self.root).await.map_err(storage)?;
-        let mut result = Vec::new();
-        while let Some(entry) = entries.next_entry().await.map_err(storage)? {
-            if let Some(id) = entry.file_name().to_str().and_then(|s| s.parse().ok()) {
-                let recording = self.get_inner(id).await?;
-                if matches!(recording.audio, AudioState::Saved { .. }) {
-                    result.push(recording);
-                }
-            }
-        }
+        let mut result: Vec<_> = self
+            .committed()
+            .await?
+            .into_iter()
+            .filter(|r| matches!(r.audio, AudioState::Saved { .. }))
+            .collect();
         result.sort_by_key(|r| std::cmp::Reverse(r.metadata.created_at_ms));
         Ok(result)
+    }
+    /// Every committed recording, including deleted-audio tombstones, read in
+    /// one directory pass with overlapping opens. Takes no store lock, so an
+    /// import or upload proceeds alongside it; a folder removed or not yet
+    /// committed during the pass is skipped, never an error.
+    pub async fn committed(&self) -> Result<Vec<Recording>, ApiError> {
+        use futures_util::{StreamExt, TryStreamExt};
+        let mut entries = fs::read_dir(&self.root).await.map_err(storage)?;
+        let mut ids = Vec::new();
+        while let Some(entry) = entries.next_entry().await.map_err(storage)? {
+            if let Some(id) = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.parse::<Uuid>().ok())
+            {
+                ids.push(id);
+            }
+        }
+        futures_util::stream::iter(ids)
+            .map(|id| async move {
+                match read_json::<Recording>(&self.dir(id).join("recording.json")).await {
+                    Ok(recording) => Ok(Some(recording)),
+                    Err(_)
+                        if !fs::try_exists(self.dir(id).join("recording.json"))
+                            .await
+                            .unwrap_or(true) =>
+                    {
+                        Ok(None)
+                    }
+                    Err(e) => Err(e),
+                }
+            })
+            .buffer_unordered(16)
+            .try_filter_map(|r| async move { Ok(r) })
+            .try_collect()
+            .await
     }
     /// Remove only explicitly selected history, including audio tombstones.
     pub(crate) async fn purge_selected(&self, ids: &[Uuid]) -> Result<(), ApiError> {

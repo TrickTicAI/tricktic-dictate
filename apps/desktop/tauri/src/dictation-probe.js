@@ -12,6 +12,30 @@
     }
     result.owner_ready = typeof window.writerDesktopSnapshot === 'function';
     const send = action => invoke('dictation_probe_command', { action });
+    // Earlier dictations of a repeated run on a copied history: each must be
+    // pasted by its own receipt before the next starts. The last is checked
+    // in full below.
+    const repeats = Math.max(1, window.writerReplayDictations || 1);
+    let earlierPasted = true;
+    for (let n = 1; n < repeats; n++) {
+      await send('start');
+      for (let i = 0; i < 400; i++) { if (window.writerDesktopSnapshot().state === 'capturing') break; await pause(25); }
+      const earlier = window.writerDesktopSnapshot().session_id;
+      for (let i = 0; i < 3000; i++) {
+        if ((await invoke('capture_status')).elapsed >= window.writerReplayDurationMs) break;
+        await pause(10);
+      }
+      await send('stop');
+      let pasted = false;
+      for (let i = 0; i < 6000 && !pasted; i++) {
+        try { const r = await invoke('dictation_probe_receipt'); pasted = r?.stages?.recording_id === earlier && r.pasted === true; } catch {}
+        if (!pasted) await pause(10);
+      }
+      earlierPasted &&= pasted;
+      for (let i = 0; i < 400; i++) { if (!['saving', 'queued', 'transcribing'].includes(window.writerDesktopSnapshot().state)) break; await pause(25); }
+      await pause(300);
+    }
+    result.earlier_dictations_pasted = earlierPasted;
     await send('start');
     for (let i = 0; i < 200; i++) {
       if (window.writerDesktopSnapshot().state === 'capturing') break;
@@ -38,8 +62,8 @@
     observer.observe(document.getElementById('root'), { subtree: true, childList: true, characterData: true });
     await send('stop');
     let receipt;
-    for (let i = 0; i < 2000; i++) {
-      try { receipt = await invoke('dictation_probe_receipt'); if (receipt) break; } catch {}
+    for (let i = 0; i < 6000; i++) {
+      try { receipt = await invoke('dictation_probe_receipt'); if (receipt && (repeats === 1 || receipt.stages?.recording_id === id)) break; } catch {}
       await pause(10);
     }
     const elapsedMs = performance.now() - stopped;

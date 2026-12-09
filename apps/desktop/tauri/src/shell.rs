@@ -22,6 +22,7 @@ use std::{
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tower::ServiceExt;
+mod audio_retention;
 #[cfg(windows)]
 mod clipboard_preservation;
 #[cfg(windows)]
@@ -31,6 +32,7 @@ mod credentials;
 mod delivery;
 #[cfg(windows)]
 mod ducking;
+mod failures;
 mod hint_context;
 mod history_sync;
 mod hotkey_state;
@@ -95,6 +97,8 @@ struct Shell {
     maintenance: tokio::sync::Mutex<()>,
     history_reload: AtomicBool,
     storage_preview: Mutex<Option<storage_controls::Preview>>,
+    storage_review: Mutex<Option<storage_controls::Review>>,
+    audio_retention: audio_retention::Control,
     delivery: Mutex<delivery::Delivery>,
     shortcut_capture: AtomicBool,
     held_session: Mutex<Option<(String, String)>>,
@@ -618,6 +622,35 @@ fn session_event(
         let entered = current.as_ref().is_none_or(|s| {
             s["state"] != message["state"] || s["session_id"] != message["session_id"]
         });
+        // A dictation that failed or was canceled leaves a receipt; only
+        // pasted text needs none. The state it left says where it stopped.
+        if entered && matches!(message["state"].as_str(), Some("error" | "canceled")) {
+            if let Some(session) = message["session_id"].as_str() {
+                let previous = current
+                    .as_ref()
+                    .filter(|s| s["session_id"] == message["session_id"])
+                    .and_then(|s| s["state"].as_str());
+                let (stage, reason) = if message["state"] == "canceled" {
+                    ("canceled", "canceled".to_owned())
+                } else {
+                    (
+                        failures::stage_from(previous),
+                        message["error_code"]
+                            .as_str()
+                            .unwrap_or("unknown")
+                            .to_owned(),
+                    )
+                };
+                let (root, capture, session) = (
+                    state.root.clone(),
+                    state.capture.clone(),
+                    session.to_owned(),
+                );
+                tauri::async_runtime::spawn_blocking(move || {
+                    failures::record(&root, &session, stage, &reason, Some(&capture))
+                });
+            }
+        }
         let is_capturing = message["state"] == "capturing";
         if was_capturing != is_capturing {
             system::recording(&app, is_capturing, true);
@@ -815,6 +848,16 @@ fn session_refused(
         }
     }
     state.delivery.lock().unwrap().forget(&session_id);
+    {
+        let (root, session, reason) = (
+            state.root.clone(),
+            session_id.clone(),
+            code.clone().unwrap_or_else(|| "refused".into()),
+        );
+        tauri::async_runtime::spawn_blocking(move || {
+            failures::record(&root, &session, "start", &reason, None)
+        });
+    }
     // A start let go of before it could begin needs no explanation.
     if code.as_deref() != Some("canceled") {
         notice(
@@ -1664,7 +1707,9 @@ fn run_inner() -> Result<()> {
             carried = Some(outcome);
             root
         }
-        [flag, path, _wav] if replay_probe && flag == "--dictation-probe" => {
+        [flag, path, _wav] | [flag, path, _wav, _]
+            if replay_probe && flag == "--dictation-probe" =>
+        {
             let p = PathBuf::from(path);
             if !p.is_absolute() {
                 return Err("Probe root must be absolute.".into());
@@ -1694,7 +1739,17 @@ fn run_inner() -> Result<()> {
     if security_probe && root.exists() {
         return Err("Security probe requires a new private root.".into());
     }
-    if replay_probe && root.join("Data").exists() {
+    // An optional count repeats the dictation on an existing copied history:
+    // the large-history acceptance. One dictation keeps requiring a fresh root.
+    let replay_dictations: u64 = match args.get(3) {
+        Some(count) if replay_probe => count
+            .parse()
+            .ok()
+            .filter(|n| (1..=50).contains(n))
+            .ok_or("Replay count must be 1 to 50.")?,
+        _ => 1,
+    };
+    if replay_probe && args.len() == 3 && root.join("Data").exists() {
         return Err("Replay requires a fresh isolated root with no recording history.".into());
     }
     let replay_duration = if replay_probe {
@@ -1793,7 +1848,7 @@ fn run_inner() -> Result<()> {
                 invoke.resolver.reject("Untrusted document.");
                 return true;
             }
-            let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![onboarding::accessibility_status, onboarding::accessibility_open, mode_shortcuts::modes_save, updates::updates_status, updates::updates_check, updates::updates_download, updates::updates_install, updates::updates_cancel, list_microphones, select_microphone, microphone_prefer_built_in, history_delete, history_resume, storage_controls::storage_status, storage_controls::storage_budget, storage_controls::storage_limit, storage_controls::storage_limit_set, storage_controls::storage_preview, storage_controls::storage_clear, system::system_settings_get, system::system_settings_save, onboarding::onboarding_get, onboarding::onboarding_save, delivery::deliver_transcript, delivery::prepare_delivery, session_refused, session_waiting, shortcut_capture, capture_start, transcription::capture_import, transcription::capture_preview, transcription::capture_preview_start, dictation_probe_receipt, dictation_probe_command, capture_stop, capture_status, capture_get, capture_list, capture_delete, saved_attempts, session_event, overlay_action, quit_ready, preferences::preferences_get, preferences::preferences_save, preferences::preferences_theme, preferences::import_model, probe_result, window_command, window_state, request_quit_command, credential_prompt, credential_remove, data_location, open_data_folder, legal_open, notices_index, notice_text, notices_folder, sign_in::account_snapshot, sign_in::account_sign_in, sign_in::account_reauthenticate, sign_in::account_cancel_sign_in, sign_in::account_sign_out, sign_in::account_switch, sign_in::account_local_copy, sign_in::account_tasks, sign_in::account_sensitive, portable::portable_status, portable::portable_export, portable::portable_import_preview, portable::portable_import_apply, portable::portable_import_discard, portable::portable_rollback, portable::portable_theme, portable::sync_preview, portable::sync_confirm, portable::sync_control, portable::sync_turn_off, portable::sync_resolve, history_sync::transcript_status, history_sync::transcript_preview, history_sync::transcript_confirm, history_sync::transcript_page, history_sync::transcript_edit, history_sync::transcript_delete, history_sync::transcript_turn_off, tray::tray_menu_ready, tray::tray_menu_measured, tray::tray_menu_command, tray::tray_menu_dismiss];
+            let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![onboarding::accessibility_status, onboarding::accessibility_open, mode_shortcuts::modes_save, updates::updates_status, updates::updates_check, updates::updates_download, updates::updates_install, updates::updates_cancel, list_microphones, select_microphone, microphone_prefer_built_in, history_delete, history_resume, storage_controls::storage_status, storage_controls::storage_budget, storage_controls::storage_limit, storage_controls::storage_limit_set, storage_controls::storage_preview, storage_controls::storage_preview_cancel, storage_controls::storage_clear, audio_retention::audio_retention_get, audio_retention::audio_retention_set, system::system_settings_get, system::system_settings_save, onboarding::onboarding_get, onboarding::onboarding_save, delivery::deliver_transcript, delivery::prepare_delivery, session_refused, session_waiting, shortcut_capture, capture_start, transcription::capture_import, transcription::capture_preview, transcription::capture_preview_start, dictation_probe_receipt, dictation_probe_command, capture_stop, capture_status, capture_get, capture_list, capture_delete, saved_attempts, session_event, overlay_action, quit_ready, preferences::preferences_get, preferences::preferences_save, preferences::preferences_theme, preferences::import_model, probe_result, window_command, window_state, request_quit_command, credential_prompt, credential_remove, data_location, open_data_folder, legal_open, notices_index, notice_text, notices_folder, sign_in::account_snapshot, sign_in::account_sign_in, sign_in::account_reauthenticate, sign_in::account_cancel_sign_in, sign_in::account_sign_out, sign_in::account_switch, sign_in::account_local_copy, sign_in::account_tasks, sign_in::account_sensitive, portable::portable_status, portable::portable_export, portable::portable_import_preview, portable::portable_import_apply, portable::portable_import_discard, portable::portable_rollback, portable::portable_theme, portable::sync_preview, portable::sync_confirm, portable::sync_control, portable::sync_turn_off, portable::sync_resolve, history_sync::transcript_status, history_sync::transcript_preview, history_sync::transcript_confirm, history_sync::transcript_page, history_sync::transcript_edit, history_sync::transcript_delete, history_sync::transcript_turn_off, tray::tray_menu_ready, tray::tray_menu_measured, tray::tray_menu_command, tray::tray_menu_dismiss];
             handler(invoke)
         })
         .setup(move |app| {
@@ -1804,9 +1859,12 @@ fn run_inner() -> Result<()> {
             fs2::FileExt::try_lock_exclusive(&lease).map_err(|_| concat!(product_name!(), " data is already in use."))?;
             startup_log::mark(&root, "data lease acquired");
             let preferences = preferences::Preferences::load(&root)?;
-            app.manage(Shell { replay_probe, preview_sessions: Mutex::new(Default::default()), final_options: Mutex::new(Default::default()), stopped_at: Mutex::new(Default::default()), mode_shortcuts: Mutex::new(Vec::new()), capture_mode: Mutex::new(None), context: std::sync::Arc::new(context::ContextReader::new()), history_reload: AtomicBool::new(false), storage_preview: Mutex::new(None), maintenance: tokio::sync::Mutex::new(()), held_session: Mutex::new(None), system: Mutex::new(system::Settings::load(&root, carried == Some(identity::Outcome::Moved))?), #[cfg(windows)] ducking: ducking::Ducking::start(root.join("State/ducking-recovery.json")), delivery: Mutex::new(Default::default()), shortcut_capture: AtomicBool::new(false), capture: capture_setup.clone(), snapshot: Mutex::new(None), pending: Mutex::new(None), dismissed: Mutex::new(None), quitting: AtomicBool::new(false), preferences: Mutex::new(preferences.clone()), theme: Mutex::new(None), panel_health: Mutex::new(Default::default()), panel_health_started: std::time::Instant::now(), panel_health_wake: tokio::sync::Notify::new(), panel_diagnostics: Mutex::new(()), #[cfg(windows)] panel_surface: Mutex::new(None), notices: AtomicU64::new(0), notice_until: Mutex::new(None), waiting: AtomicU64::new(0), pressed: AtomicBool::new(false), pressed_at: Mutex::new(None), root: root.clone(), probe, _lease: lease });
+            startup_log::mark(&root, "preferences loaded");
+            app.manage(Shell { replay_probe, preview_sessions: Mutex::new(Default::default()), final_options: Mutex::new(Default::default()), stopped_at: Mutex::new(Default::default()), mode_shortcuts: Mutex::new(Vec::new()), capture_mode: Mutex::new(None), context: std::sync::Arc::new(context::ContextReader::new()), history_reload: AtomicBool::new(false), storage_preview: Mutex::new(None), storage_review: Mutex::new(None), audio_retention: Default::default(), maintenance: tokio::sync::Mutex::new(()), held_session: Mutex::new(None), system: Mutex::new(system::Settings::load(&root, carried == Some(identity::Outcome::Moved))?), #[cfg(windows)] ducking: ducking::Ducking::start(root.join("State/ducking-recovery.json")), delivery: Mutex::new(Default::default()), shortcut_capture: AtomicBool::new(false), capture: capture_setup.clone(), snapshot: Mutex::new(None), pending: Mutex::new(None), dismissed: Mutex::new(None), quitting: AtomicBool::new(false), preferences: Mutex::new(preferences.clone()), theme: Mutex::new(None), panel_health: Mutex::new(Default::default()), panel_health_started: std::time::Instant::now(), panel_health_wake: tokio::sync::Notify::new(), panel_diagnostics: Mutex::new(()), #[cfg(windows)] panel_surface: Mutex::new(None), notices: AtomicU64::new(0), notice_until: Mutex::new(None), waiting: AtomicU64::new(0), pressed: AtomicBool::new(false), pressed_at: Mutex::new(None), root: root.clone(), probe, _lease: lease });
+            startup_log::mark(&root, "shell state ready");
             sign_in::setup(app.handle(), &root);
             portable::setup(app.handle(), &root);
+            startup_log::mark(&root, "account and portable setup returned");
             // Captures written from here on are this session's; the background
             // reconciliation below never removes them.
             let launched = std::time::SystemTime::now();
@@ -1877,10 +1935,10 @@ fn run_inner() -> Result<()> {
                     std::thread::sleep(Duration::from_secs(2));
                     if let Some(w) = handle.get_webview_window("main") {
                         let script = if replay_probe { include_str!("dictation-probe.js") } else { include_str!("probe.js") };
-                        let _ = w.eval(format!("window.writerReplayDurationMs={replay_duration};{script}"));
+                        let _ = w.eval(format!("window.writerReplayDurationMs={replay_duration};window.writerReplayDictations={replay_dictations};{script}"));
                     }
                     // Allow the entire fixture plus startup and delivery time.
-                    let watchdog_ms = if replay_probe { replay_duration.saturating_add(120_000) } else { 40_000 };
+                    let watchdog_ms = if replay_probe { replay_duration.saturating_add(120_000).saturating_mul(replay_dictations) } else { 40_000 };
                     std::thread::sleep(Duration::from_millis(watchdog_ms));
                     handle.exit(2);
                 });
@@ -1898,6 +1956,7 @@ fn run_inner() -> Result<()> {
                 }
             });
             panel_recovery::start(app.handle());
+            audio_retention::start(app.handle());
             let observer = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut tick = 0u8;

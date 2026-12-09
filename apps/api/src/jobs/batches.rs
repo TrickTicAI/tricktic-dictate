@@ -633,6 +633,7 @@ impl BatchService {
         Ok(())
     }
     pub(crate) async fn clear_selected(&self, ids: &[Uuid]) -> Result<(), ApiError> {
+        let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
         for mut batch in self.list().await? {
             batch
                 .items

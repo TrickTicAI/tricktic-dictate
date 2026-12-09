@@ -17,6 +17,11 @@ test.beforeEach(async ({ page }) => {
         fixed_by_environment: !!sessionStorage.getItem('limitFixed'), free_bytes: Number(sessionStorage.getItem('freeGb') || 400) * 1024 ** 3 });
       if (command === 'storage_limit') return limit();
       if (command === 'storage_limit_set') { sessionStorage.setItem('limitGb', String((args as unknown as { gigabytes: number }).gigabytes)); return limit(); }
+      if (command === 'storage_preview' && sessionStorage.getItem('slowReview')) {
+        return new Promise((_, reject) => Object.assign(window, { cancelReviewFixture: () => reject('Review canceled.') }));
+      }
+      if (command === 'storage_preview' && sessionStorage.getItem('failReview')) throw 'Saved recordings unavailable.';
+      if (command === 'storage_preview_cancel') { (window as unknown as { cancelReviewFixture?: () => void }).cancelReviewFixture?.(); return; }
       if (command === 'storage_preview') return { id: 'confirmed-preview', recordings: 2, jobs: 3, history: (args as unknown as { history: boolean }).history, before_ms: (args as unknown as { beforeMs: number | null }).beforeMs };
       if (command === 'storage_clear') {
         if (!sessionStorage.getItem('allowDelete')) throw 'Wait for transcription to finish before clearing storage.';
@@ -25,6 +30,13 @@ test.beforeEach(async ({ page }) => {
       if (command === 'history_delete') {
         if (sessionStorage.getItem('allowDelete')) return { deleted_recordings: 1, deleted_jobs: 1 };
         throw 'Stop recording before deleting history.';
+      }
+      const retention = () => JSON.parse(sessionStorage.getItem('retention') || '{"enabled":true,"days":30,"last_run":null}');
+      if (command === 'audio_retention_get') return { retention: retention(), error: null, default_days: 30, max_days: 3650 };
+      if (command === 'audio_retention_set') {
+        const next = { ...retention(), ...(args as unknown as { enabled: boolean; days: number }) };
+        sessionStorage.setItem('retention', JSON.stringify(next));
+        return { retention: next, error: null, default_days: 30, max_days: 3650 };
       }
       if (command === 'history_resume' && sessionStorage.getItem('failResume')) throw 'Resume unavailable';
       if (command === 'system_settings_get') return JSON.parse(sessionStorage.getItem('system') || '{"launch_at_login":false,"sounds":false,"duck_audio":false}');
@@ -103,6 +115,82 @@ test('a limit set in the environment is shown read-only', async ({ page }) => {
   await expect(page.getByText('Set by WRITER_DEVICE_STORAGE_BYTES on this computer, so it can’t be changed here.')).toBeVisible();
   for (const name of ['5 GB (default)', '10 GB', '100 GB', 'Custom']) await expect(limit.getByRole('button', { name, exact: true })).toBeDisabled();
   await expect(page.getByLabel('Custom limit')).toHaveCount(0);
+});
+
+test('automatic audio cleanup is on after 30 days by default, adjustable, can be turned off and says what it removed', async ({ page }) => {
+  await page.goto('http://tauri.localhost/src/features/home/tests/settings.html');
+  const toggle = page.getByRole('switch', { name: 'Delete old audio automatically' });
+  const age = page.getByRole('group', { name: 'Older than' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(age.getByRole('button', { name: '30 days (default)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Deletes the recorded audio of dictations older than 30 days. Transcripts, polished text and their history stay.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Has not run yet.', { exact: false })).toBeVisible();
+
+  await age.getByRole('button', { name: '60 days', exact: true }).click();
+  await expect(age.getByRole('button', { name: '60 days', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('older than 60 days', { exact: false })).toBeVisible();
+
+  // Custom: whole days from 1 to 3650.
+  await age.getByRole('button', { name: 'Custom' }).click();
+  const custom = page.getByLabel('Custom age');
+  const set = page.getByRole('button', { name: 'Set age' });
+  for (const bad of ['0', '2.5', '3651', '']) { await custom.fill(bad); await expect(set).toBeDisabled(); }
+  await custom.fill('45');
+  await set.click();
+  await expect(page.getByText('older than 45 days', { exact: false })).toBeVisible();
+
+  // Off: the age is kept but cannot be changed until it is on again.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByText('Automatic cleanup is off. Old audio stays until you delete it below.')).toBeVisible();
+  for (const name of ['7 days', '30 days (default)', 'Custom']) await expect(age.getByRole('button', { name, exact: true })).toBeDisabled();
+  const calls = await nativeCalls(page);
+  expect(calls.filter((call) => call.command === 'audio_retention_set').map((call) => call.args)).toEqual([
+    { enabled: true, days: 60 }, { enabled: true, days: 45 }, { enabled: false, days: 45 },
+  ]);
+  // A change only saves the choice: nothing is reviewed or deleted on the click.
+  expect(calls.some((call) => ['storage_preview', 'storage_clear', 'history_delete'].includes(call.command))).toBe(false);
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'Delete old audio automatically' })).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByLabel('Custom age')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('automatic audio cleanup shows when it last ran and what it removed', async ({ page }) => {
+  await page.goto('http://tauri.localhost/src/features/home/tests/settings.html');
+  const run = (last_run: object) => page.evaluate((value) => sessionStorage.setItem('retention', JSON.stringify({ enabled: true, days: 30, last_run: value })), last_run);
+  const at_ms = new Date(2026, 11, 9, 17, 5).getTime();
+  const when = await page.evaluate((ms) => new Date(ms).toLocaleString(), at_ms);
+  await run({ at_ms, before_ms: at_ms - 30 * 86_400_000, recordings: 4812, bytes: 1.4 * 1024 ** 3, remaining: 0, outcome: 'complete' });
+  await page.reload();
+  await expect(page.getByText(`Last run ${when}: deleted the audio of 4,812 dictations (about 1.4 GB).`)).toBeVisible();
+  await run({ at_ms, before_ms: at_ms, recordings: 0, bytes: 0, remaining: 0, outcome: 'complete' });
+  await page.reload();
+  await expect(page.getByText(`Last run ${when}: no audio was old enough to delete.`)).toBeVisible();
+  await run({ at_ms, before_ms: at_ms, recordings: 50, bytes: 5 * 1024 ** 2, remaining: 120, outcome: 'paused' });
+  await page.reload();
+  await expect(page.getByText(`Last run ${when}: deleted the audio of 50 dictations (about 5.0 MB), then paused for a dictation. 120 dictations wait for the next run.`)).toBeVisible();
+  await run({ at_ms, before_ms: at_ms, recordings: 0, bytes: 0, remaining: 3, outcome: 'failed', message: 'An upload is active; retry deletion later.' });
+  await page.reload();
+  await expect(page.getByText(`Last run ${when}: nothing was deleted, then stopped: An upload is active; retry deletion later. It tries again later.`)).toBeVisible();
+});
+
+test('a running storage review says so, can be canceled and never leaves the panel stuck', async ({ page }) => {
+  await page.goto('http://tauri.localhost/src/features/home/tests/settings.html');
+  await page.evaluate(() => sessionStorage.setItem('slowReview', 'yes'));
+  await choose(page, 'Audio only', 'Before today');
+  await expect(page.getByRole('status').getByText('Reviewing saved dictations… You can keep dictating meanwhile.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review what will be deleted…' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel review' }).click();
+  await expect(page.getByRole('button', { name: 'Review what will be deleted…' })).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await nativeCalls(page)).some((call) => call.command === 'storage_preview_cancel')).toBe(true);
+  // A failed review reports why and offers the review again.
+  await page.evaluate(() => { sessionStorage.removeItem('slowReview'); sessionStorage.setItem('failReview', 'yes'); });
+  await page.getByRole('button', { name: 'Review what will be deleted…' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Saved recordings unavailable.');
+  await expect(page.getByRole('button', { name: 'Review what will be deleted…' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Cancel review' })).toHaveCount(0);
 });
 
 test('storage shows what takes the space and reviews a deletion from local midnight first', async ({ page }) => {

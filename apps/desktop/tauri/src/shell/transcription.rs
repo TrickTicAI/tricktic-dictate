@@ -60,12 +60,27 @@ pub(super) async fn capture_import(
             .map_err(|_| "Saved audio unavailable.")?;
         return Ok(());
     }
-    let source = saved(&state.capture, id, false)?;
-    pipeline
-        .recordings
-        .import_native(source)
-        .await
-        .map_err(command_error)?;
+    let imported = match saved(&state.capture, id, false) {
+        Ok(source) => pipeline
+            .recordings
+            .import_native(source)
+            .await
+            .map_err(command_error),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = imported {
+        // The native recording stays where it is; say why it went no further.
+        let (root, capture, session, reason) = (
+            state.root.clone(),
+            state.capture.clone(),
+            id.to_string(),
+            error.clone(),
+        );
+        tauri::async_runtime::spawn_blocking(move || {
+            super::failures::record(&root, &session, "import", &reason, Some(&capture))
+        });
+        return Err(error);
+    }
     metrix_writer_api::latency::mark(id, "audio_imported");
     Ok(())
 }

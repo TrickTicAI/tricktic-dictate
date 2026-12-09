@@ -379,6 +379,15 @@ pub async fn deliver_transcript(
                 metrix_writer_api::latency::measurements::flush(session);
             }
             let _ = storage::atomic_json(&shell.root.join("State/last-delivery.json"), &receipt);
+            // Text that did not go in is a failed dictation too; it stays in history.
+            let refused = match &result {
+                Ok(outcome) if !outcome.pasted => Some(outcome.message.clone()),
+                Ok(_) => None,
+                Err(message) => Some(message.clone()),
+            };
+            if let Some(reason) = refused {
+                super::failures::record(&shell.root, &session_id, "delivery", &reason, None);
+            }
             // A paste that did not happen is said on the panel as well. Writer's
             // own window, the only other place it shows, is usually hidden.
             if let Ok(outcome) = &result {

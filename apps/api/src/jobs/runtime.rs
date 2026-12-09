@@ -7,6 +7,7 @@ use crate::{
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::{Mutex, Notify, OnceCell};
 mod storage_controls;
+pub use storage_controls::StorageSelection;
 
 pub struct Pipeline {
     _directory_lock: std::fs::File,

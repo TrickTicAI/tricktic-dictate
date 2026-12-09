@@ -486,11 +486,12 @@ pub fn erase(path: &Path, recordings: &[Uuid]) {
         return;
     };
     let mut export = read(path);
+    let selected: std::collections::HashSet<_> = recordings.iter().collect();
     export
         .records
-        .retain(|r| !recordings.is_empty() && !recordings.contains(&r.recording_id));
+        .retain(|r| !selected.is_empty() && !selected.contains(&r.recording_id));
     if let Ok(mut a) = active().lock() {
-        a.retain(|id, a| a.path != path || (!recordings.is_empty() && !recordings.contains(id)));
+        a.retain(|id, a| a.path != path || (!selected.is_empty() && !selected.contains(id)));
     }
     let _ = write(path, &export);
 }

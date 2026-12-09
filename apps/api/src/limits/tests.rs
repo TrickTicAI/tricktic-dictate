@@ -554,13 +554,18 @@ async fn native_import_survives_reopening_history_over_the_old_double_counted_li
     let root = Temp::new();
     let native = root.0.join("native-recordings");
     let imported = root.0.join("recordings");
-    tokio::fs::create_dir_all(&native).await.unwrap();
-    let old = native.join("old.wav");
+    // The layout native import produces: a journal's audio.wav linked as the
+    // history recording's audio.
+    tokio::fs::create_dir_all(native.join("old")).await.unwrap();
+    tokio::fs::create_dir_all(native.join("new")).await.unwrap();
+    let old = native.join("old/audio.wav");
     tokio::fs::write(&old, vec![7; 2 * MIB as usize])
         .await
         .unwrap();
-    tokio::fs::create_dir_all(&imported).await.unwrap();
-    tokio::fs::hard_link(&old, imported.join("old-audio"))
+    tokio::fs::create_dir_all(imported.join("old"))
+        .await
+        .unwrap();
+    tokio::fs::hard_link(&old, imported.join("old/audio"))
         .await
         .unwrap();
     let limits = Limits {
@@ -573,7 +578,7 @@ async fn native_import_survives_reopening_history_over_the_old_double_counted_li
     let store = FileRecordingStore::open_scoped(imported.clone(), MIB, budget, root.0.clone())
         .await
         .unwrap();
-    let audio = native.join("new.wav");
+    let audio = native.join("new/audio.wav");
     tokio::fs::write(&audio, vec![3; 32]).await.unwrap();
     let source = SavedAudio {
         metadata: metadata(),
@@ -1010,4 +1015,365 @@ async fn storage_readout_counts_linked_audio_once_and_separates_models() {
         (1008, 1000, 2000, 4)
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Waits for the walk `include` started, without asking for another.
+async fn startup_walk(budget: &Arc<storage::StorageBudget>) {
+    for _ in 0..1500 {
+        if budget.walks() > 0 && !budget.refreshing() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("startup walk did not finish");
+}
+
+#[tokio::test]
+async fn large_history_dictations_never_walk_and_a_later_walk_opens_only_new_files() {
+    // Shaped like the maintainer's Windows profile on 2026-12-09: ~6,000
+    // history folders, native journals hard-linked into history, ~2.9 GiB of
+    // a 5 GiB device budget and ~27,000 entries of a 50,000 limit.
+    let root = Temp::new();
+    let history = root.0.join("recordings");
+    let native = root.0.join("native-recordings");
+    std::fs::create_dir_all(&native).unwrap();
+    sized_file(&root.0.join("retained.pcm"), 2900 * MIB);
+    let mut linked = 0;
+    for i in 0..6000 {
+        let dir = history.join(format!("r{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("recording.json"), b"{}").unwrap();
+        std::fs::write(dir.join("extents.json"), b"[]").unwrap();
+        if i % 14 == 0 {
+            let journal = native.join(format!("r{i}"));
+            std::fs::create_dir_all(&journal).unwrap();
+            std::fs::write(journal.join("audio.wav"), vec![1; 4096]).unwrap();
+            std::fs::hard_link(journal.join("audio.wav"), dir.join("audio")).unwrap();
+            linked += 2;
+        }
+    }
+    let budget = storage::StorageBudget::new(root.0.clone(), Limits::default());
+    budget.include(root.0.clone());
+    startup_walk(&budget).await;
+    let measured = budget.cached_usage(&root.0).unwrap();
+    assert_eq!(
+        budget.identity_lookups(),
+        linked,
+        "the first walk looks up only audio that may be linked"
+    );
+
+    // Twenty dictations, each with the saves one dictation makes: import,
+    // job creation, transcribing, raw result and the mode result.
+    for d in 0..20 {
+        for (save, bytes) in [
+            ("import", 2 * MIB),
+            ("job", 4 * MIB),
+            ("transcribing", 4096),
+            ("result", 8192),
+            ("mode", 4 * MIB),
+        ] {
+            let started = std::time::Instant::now();
+            drop(
+                budget
+                    .reserve(&root.0, root.0.join(format!("d{d}-{save}")), bytes)
+                    .await
+                    .unwrap(),
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "a save with space to spare waits on nothing"
+            );
+            assert!(
+                !budget.refreshing(),
+                "a save with space to spare schedules no walk of the history"
+            );
+        }
+        let dir = history.join(format!("new-{d}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("recording.json"), b"{}").unwrap();
+        std::fs::write(dir.join("audio"), vec![2; 1000]).unwrap();
+    }
+    assert_eq!(
+        budget.admission_walks(),
+        0,
+        "no save walked in the foreground"
+    );
+    assert_eq!(budget.walks(), 1, "only the startup walk ran");
+
+    // Once the last walk is old, the next save is followed by one background
+    // walk; it looks up the 20 audio files written since, not the history.
+    budget.age_last_walk(Duration::from_secs(11 * 60));
+    let lookups = budget.identity_lookups();
+    drop(
+        budget
+            .reserve(&root.0, root.0.join("late"), 4096)
+            .await
+            .unwrap(),
+    );
+    assert!(
+        budget.refreshing(),
+        "an old measurement is refreshed after the save"
+    );
+    for _ in 0..1500 {
+        if budget.walks() == 2 && !budget.refreshing() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(budget.walks(), 2);
+    assert_eq!(budget.identity_lookups() - lookups, 20);
+    // Reused identities still count linked audio once.
+    fresh_walk(&budget).await;
+    assert_eq!(budget.identity_lookups() - lookups, 20);
+    assert_eq!(
+        budget.cached_usage(&root.0).unwrap(),
+        measured + 20 * (2 + 1000)
+    );
+}
+
+#[tokio::test]
+async fn near_a_limit_every_save_is_followed_by_a_background_walk() {
+    let root = Temp::new();
+    std::fs::create_dir_all(&root.0).unwrap();
+    // 1 GiB budget, 900 MiB used: inside the 256 MiB headroom.
+    sized_file(&root.0.join("retained"), 900 * MIB);
+    let budget = gib_budget(&root);
+    drop(budget.reserve(&root.0, root.0.join("a"), 10).await.unwrap());
+    fresh_walk(&budget).await;
+    drop(budget.reserve(&root.0, root.0.join("b"), 10).await.unwrap());
+    assert!(budget.refreshing());
+}
+
+/// Measures startup and storage costs on an isolated copy of a real Windows
+/// profile: `WRITER_PROFILE_COPY` is the copy's root (State, Data, Models).
+/// It changes the copy (its root DACL, job recovery), never the original.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Requires an isolated copy of a large Windows profile"]
+async fn windows_copied_profile_startup_costs() {
+    let root = PathBuf::from(std::env::var_os("WRITER_PROFILE_COPY").expect("isolated copy"));
+    assert!(
+        std::env::var_os("WRITER_MAX_STORAGE_ENTRIES").is_none(),
+        "measure the desktop default; clear WRITER_MAX_STORAGE_ENTRIES"
+    );
+    let data = root.join("Data");
+    let modes = root.join("State/modes");
+    let ms = |at: std::time::Instant| at.elapsed().as_millis() as u64;
+    // Root protection: the first call sets the DACL (and Windows rewrites the
+    // entries of everything below); the second finds it already in place.
+    let at = std::time::Instant::now();
+    crate::helper_security::protect_private_dir(&root).unwrap();
+    let protect_first_ms = ms(at);
+    let at = std::time::Instant::now();
+    crate::helper_security::protect_private_dir(&root).unwrap();
+    let protect_again_ms = ms(at);
+    // The walk before this change: every file's identity looked up.
+    let at = std::time::Instant::now();
+    let old = storage::measure(vec![data.clone(), modes.clone()])
+        .await
+        .unwrap();
+    let walk_every_file_ms = ms(at);
+    // The startup walk now, then a later walk reusing its identities.
+    let budget = storage::StorageBudget::new(data.clone(), Limits::default());
+    budget.set_device_limit(Limits::default().device_storage_bytes, true);
+    let at = std::time::Instant::now();
+    budget.include(modes.clone());
+    startup_walk(&budget).await;
+    let walk_startup_ms = ms(at);
+    let startup_lookups = budget.identity_lookups();
+    let at = std::time::Instant::now();
+    fresh_walk(&budget).await;
+    let walk_later_ms = ms(at);
+    assert_eq!(
+        budget.cached_usage(&data).unwrap(),
+        old[&data].0,
+        "the cheaper walk measures the same bytes"
+    );
+    // A save with space to spare: no walk, in the foreground or after it.
+    let at = std::time::Instant::now();
+    eprintln!(
+        "before save: data {:?} modes {:?} entry limit {} device {} aggregate {}",
+        old[&data],
+        old[&modes],
+        budget.entry_limit(),
+        budget.device_limit(),
+        budget.storage_limit()
+    );
+    drop(
+        budget
+            .reserve(&data, data.join("probe-save"), 4 * MIB)
+            .await
+            .unwrap(),
+    );
+    let save_us = at.elapsed().as_micros() as u64;
+    let scheduled = budget.refreshing();
+    // Saved jobs: what "saved jobs ready" waits for at launch.
+    let at = std::time::Instant::now();
+    let shared = storage::StorageBudget::new(data.clone(), Limits::default());
+    let pipeline = Pipeline::open_shared(
+        data.clone(),
+        1024 * MIB,
+        vec![],
+        modes.clone(),
+        shared,
+        None,
+    )
+    .await
+    .unwrap();
+    let pipeline_open_ms = ms(at);
+    let at = std::time::Instant::now();
+    pipeline.recover_and_start().await.unwrap();
+    let recover_and_start_ms = ms(at);
+    let at = std::time::Instant::now();
+    let jobs = pipeline.jobs.all().await.unwrap().len();
+    let jobs_read_again_ms = ms(at);
+    println!(
+        "{}",
+        serde_json::json!({
+            "data_bytes": old[&data].0, "data_entries": old[&data].1,
+            "modes_entries": old[&modes].1, "jobs": jobs,
+            "protect_first_ms": protect_first_ms, "protect_again_ms": protect_again_ms,
+            "walk_every_file_ms": walk_every_file_ms, "walk_startup_ms": walk_startup_ms,
+            "startup_identity_lookups": startup_lookups, "walk_later_ms": walk_later_ms,
+            "save_admission_us": save_us, "save_scheduled_walk": scheduled,
+            "pipeline_open_ms": pipeline_open_ms, "jobs_read_again_ms": jobs_read_again_ms,
+            "recover_and_start_ms": recover_and_start_ms,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_desktop_history_past_the_server_entry_cap_still_saves_without_walking() {
+    // The maintainer's profile on 2026-12-09: 50,005 entries across history
+    // and mode results, 2.9 of 5 GB. A server refuses; the desktop must not.
+    let root = Temp::new();
+    std::fs::create_dir_all(&root.0).unwrap();
+    for i in 0..1100 {
+        std::fs::write(root.0.join(format!("entry-{i}")), b"").unwrap();
+    }
+    let limits = Limits {
+        storage_entries: 1024,
+        ..Default::default()
+    };
+    let server = storage::StorageBudget::new(root.0.clone(), limits.clone());
+    assert!(matches!(
+        server
+            .reserve(&root.0, root.0.join("a"), 10)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        ErrorCode::StorageFull
+    ));
+    let desktop = storage::StorageBudget::new(root.0.clone(), limits);
+    desktop.set_device_limit(5 * 1024 * MIB, true);
+    drop(
+        desktop
+            .reserve(&root.0, root.0.join("a"), 10)
+            .await
+            .unwrap(),
+    );
+    drop(
+        desktop
+            .reserve(&root.0, root.0.join("b"), 10)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(desktop.admission_walks(), 1, "only the first save measured");
+    assert!(
+        !desktop.refreshing(),
+        "and nothing near a limit asks for a walk"
+    );
+}
+
+/// What "saved jobs ready" waits for at launch, on an isolated profile copy
+/// configured through the same environment the desktop shell sets.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Requires an isolated copy of a large Windows profile and WRITER_* paths"]
+async fn windows_copied_profile_runtime_open() {
+    assert!(std::env::var_os("WRITER_DATA_DIR")
+        .is_some_and(|d| !d.to_string_lossy().contains("com.tricktic.dictate")));
+    let at = std::time::Instant::now();
+    let settings = crate::desktop_settings::global().is_ok();
+    let settings_ms = at.elapsed().as_millis() as u64;
+    let at = std::time::Instant::now();
+    let pipeline = crate::jobs::runtime().await.unwrap();
+    let runtime_ms = at.elapsed().as_millis() as u64;
+    let at = std::time::Instant::now();
+    let modes = pipeline.mode_service().await.is_ok();
+    let modes_ms = at.elapsed().as_millis() as u64;
+    println!(
+        "{}",
+        serde_json::json!({"settings_ok": settings, "desktop_settings_ms": settings_ms,
+            "runtime_ms": runtime_ms, "mode_service_ok": modes, "mode_service_again_ms": modes_ms})
+    );
+}
+
+/// Reads every job file of a copied profile N at a time, as the job index does.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Requires an isolated copy of a large Windows profile"]
+async fn windows_copied_profile_job_read_concurrency() {
+    use futures_util::{stream, StreamExt};
+    let root = PathBuf::from(std::env::var_os("WRITER_PROFILE_COPY").expect("isolated copy"));
+    let width: usize = std::env::var("WRITER_READ_WIDTH").unwrap().parse().unwrap();
+    let paths: Vec<_> = std::fs::read_dir(root.join("Data/jobs"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    let at = std::time::Instant::now();
+    let bytes: usize = stream::iter(paths.clone())
+        .map(|p| async move { tokio::fs::read(p).await.map_or(0, |b| b.len()) })
+        .buffer_unordered(width)
+        .fold(0, |a, b| async move { a + b })
+        .await;
+    println!(
+        "{}",
+        serde_json::json!({"files": paths.len(), "bytes": bytes, "width": width, "ms": at.elapsed().as_millis() as u64})
+    );
+}
+
+/// `jobs::runtime()`'s steps one by one, on an isolated copy never opened before.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Requires a fresh isolated copy of a large Windows profile"]
+async fn windows_copied_profile_runtime_steps() {
+    let root = PathBuf::from(std::env::var_os("WRITER_PROFILE_COPY").expect("isolated copy"));
+    let data = root.join("Data");
+    let ms = |at: std::time::Instant| at.elapsed().as_millis() as u64;
+    // As at launch: the root's DACL first, when asked.
+    let at = std::time::Instant::now();
+    if std::env::var_os("WRITER_PROTECT_FIRST").is_some() {
+        crate::helper_security::protect_private_dir(&root).unwrap();
+    }
+    let protect_ms = ms(at);
+    let at = std::time::Instant::now();
+    let budget = storage::StorageBudget::new(data.clone(), Limits::default());
+    let pipeline = Pipeline::open_shared(
+        data.clone(),
+        1024 * MIB,
+        vec![],
+        root.join("State/modes"),
+        budget,
+        None,
+    )
+    .await
+    .unwrap();
+    let open_ms = ms(at);
+    let at = std::time::Instant::now();
+    pipeline
+        .use_storage_setting(crate::limits::setting::LimitSetting::new(
+            &root.join("State"),
+            false,
+        ))
+        .await;
+    let setting_ms = ms(at);
+    let at = std::time::Instant::now();
+    pipeline.recover_and_start().await.unwrap();
+    let recover_ms = ms(at);
+    println!(
+        "{}",
+        serde_json::json!({"protect_ms": protect_ms, "open_ms": open_ms, "storage_setting_ms": setting_ms, "recover_and_start_ms": recover_ms})
+    );
 }

@@ -2,126 +2,6 @@
   "schema_version": 1,
   "exceptions": [
     {
-      "id": "CVE-2026-110810",
-      "purl": "pkg:generic/ggml-org/whisper.cpp@371b5a7561823ab2bb32142d2751e35e7534727b",
-      "platform": "macos",
-      "modified": "2026-10-28T11:06:35.680567752Z",
-      "expires": "2026-11-27",
-      "reason": "The exact Mac CPU/Metal Whisper source receipt binds src/whisper.cpp a188781efee33e97c438ec40c3ba55570d6d8e94e339e9bb8f73dbd88f4ed333 with the tensor-type bounds check before type-table access. Writer supplies no Whisper VAD model or load endpoint. Separate NeMo is not this Whisper/Parakeet source. Native malformed-model rejection is checked on the signed workers before publication. See docs/security/macos-native-release-20261029.md.",
-      "reviewer": "Codex \u2014 native Mac source, configure and adapter review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-116096",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "macos",
-      "modified": "2026-10-28T10:46:14.135519482Z",
-      "expires": "2026-11-27",
-      "reason": "Pinned Mac llama.cpp dbe4c3e enters Pocket-TTS through an mtmd projection context; Writer provides no mmproj file, multimodal input or TTS configuration, only fixed text chat-completion requests. CPU/Metal source receipts bind the same source revision. Standalone use is outside this disposition. See docs/security/macos-native-release-20261029.md.",
-      "reviewer": "Codex \u2014 native Mac source, configure and adapter review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-116467",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "macos",
-      "modified": "2026-10-29T02:30:56.840077353Z",
-      "expires": "2026-11-27",
-      "reason": "Pinned Mac llama.cpp sampling defaults to mirostat=0. Writer supplies fixed temperature-zero chat JSON without sampler fields; transcript/instructions are values in messages, not generation configuration. The shared helper launch clears inherited environment overrides. CPU/Metal use the reviewed dbe4c3e source. See docs/security/macos-native-release-20261029.md.",
-      "reviewer": "Codex \u2014 native Mac source, configure and adapter review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-118375",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "macos",
-      "modified": "2026-10-30T07:04:22.200904665Z",
-      "expires": "2026-11-27",
-      "reason": "The vulnerable ggml-rpc RDMA transport (rpc-server rdma_recv) is not compiled or shipped on macOS. Rechecked 2026-10-31 on the exact notarized macOS 0.40.8 payload (build 5b0a9c74): no RPC library or rpc-server; both CPU and Metal llama-server binaries contain none of rpc_serve_client, ggml_backend_rpc_start_server, recv_msg, rdma_recv or ggml_backend_rpc_add_server, and both llama.cpp configure receipts set -DGGML_RPC=OFF. See docs/security/macos-0408-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory and exact macOS 0.40.8 payload review, 2026-10-31",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-119052",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "macos",
-      "modified": "2026-10-30T07:04:17.817504322Z",
-      "expires": "2026-11-27",
-      "reason": "Affects only the ggml-rpc server's recv_msg length handling in rpc-server, which Writer's macOS text runtime does not build or ship. Rechecked 2026-10-31 on the exact notarized macOS 0.40.8 payload (build 5b0a9c74): no RPC library or rpc-server; both CPU and Metal llama-server binaries contain none of rpc_serve_client, ggml_backend_rpc_start_server, recv_msg, rdma_recv or ggml_backend_rpc_add_server, and both llama.cpp configure receipts set -DGGML_RPC=OFF. See docs/security/macos-0408-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory and exact macOS 0.40.8 payload review, 2026-10-31",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-102944",
-      "purl": "pkg:generic/yhirose/cpp-httplib@0.50.1",
-      "platform": "macos",
-      "modified": "2026-10-28T11:03:33.063690056Z",
-      "expires": "2026-11-27",
-      "disposition": "not-reachable",
-      "reviewer": "Codex \u2014 NeMo native server/health-client source and Writer serve adapter review, 2026-10-29",
-      "reason": "Affected code is the outbound cpp-httplib client, not server request parsing. Writer launches NeMo serve and uses Rust reqwest for health/inference; it never calls the standalone NeMo health CLI. That CLI creates a fresh Client and buffered Get without Cookie headers/redirect options; no compiled NeMo app/server/src/include call uses open_stream. See docs/security/macos-native-release-20261029.md."
-    },
-    {
-      "id": "CVE-2026-103930",
-      "purl": "pkg:generic/yhirose/cpp-httplib@0.50.1",
-      "platform": "macos",
-      "modified": "2026-10-28T10:50:57.749788845Z",
-      "expires": "2026-11-27",
-      "disposition": "not-reachable",
-      "reviewer": "Codex \u2014 NeMo native server/health-client source and Writer serve adapter review, 2026-10-29",
-      "reason": "Affected code is the outbound cpp-httplib client, not server request parsing. Writer launches NeMo serve and uses Rust reqwest for health/inference; it never calls the standalone NeMo health CLI. That CLI creates a fresh Client and buffered Get without Cookie headers/redirect options; no compiled NeMo app/server/src/include call uses open_stream. See docs/security/macos-native-release-20261029.md."
-    },
-    {
-      "id": "RUSTSEC-2026-0370",
-      "purl": "pkg:cargo/zvariant@5.15.0",
-      "platform": "macos",
-      "modified": "2026-10-17T15:30:02.390032532Z",
-      "expires": "2026-11-27",
-      "reason": "Linux-only D-Bus dependency of tauri-plugin-single-instance; absent from the native aarch64-apple-darwin normal/build/dev target graph at the exact shared Cargo.lock. Native macOS desktop compilation and updater-binding tests pass. See docs/security/macos-release-20261029.md.",
-      "reviewer": "Codex \u2014 native aarch64-apple-darwin target graph review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0371",
-      "purl": "pkg:cargo/zbus_names@4.3.4",
-      "platform": "macos",
-      "modified": "2026-10-17T15:30:02.407875527Z",
-      "expires": "2026-11-27",
-      "reason": "Linux-only D-Bus dependency of tauri-plugin-single-instance; absent from the native aarch64-apple-darwin normal/build/dev target graph at the exact shared Cargo.lock. Native macOS desktop compilation and updater-binding tests pass. See docs/security/macos-release-20261029.md.",
-      "reviewer": "Codex \u2014 native aarch64-apple-darwin target graph review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0372",
-      "purl": "pkg:cargo/zvariant_derive@5.15.0",
-      "platform": "macos",
-      "modified": "2026-10-17T15:30:02.394812511Z",
-      "expires": "2026-11-27",
-      "reason": "Linux-only D-Bus dependency of tauri-plugin-single-instance; absent from the native aarch64-apple-darwin normal/build/dev target graph at the exact shared Cargo.lock. Native macOS desktop compilation and updater-binding tests pass. See docs/security/macos-release-20261029.md.",
-      "reviewer": "Codex \u2014 native aarch64-apple-darwin target graph review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-110810",
-      "purl": "pkg:generic/ggml-org/whisper.cpp@1.9.4",
-      "platform": "android",
-      "modified": "2026-10-28T11:06:35.680567752Z",
-      "expires": "2026-11-27",
-      "reason": "Android configures an immutable pinned upstream copy with scripts/inference/harden-whisper-model.py. The patched model loader rejects ttype < 0 and ttype >= GGML_TYPE_COUNT before tensor/type access. JNI uses only whisper_init_from_file_with_params_no_state; Whisper VAD and Parakeet are not used. Artifact guard verification requires invalid tensor header in both shipped ABIs. See docs/security/android-release-20261029.md for source, artifact and native test evidence.",
-      "reviewer": "Codex \u2014 Android staged-source and native-path review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-110810",
-      "purl": "pkg:generic/ggml-org/ggml%20%28vendored%20in%20whisper.cpp%29@1.9.4",
-      "platform": "android",
-      "modified": "2026-10-28T11:06:35.680567752Z",
-      "expires": "2026-11-27",
-      "reason": "Android configures an immutable pinned upstream copy with scripts/inference/harden-whisper-model.py. The patched model loader rejects ttype < 0 and ttype >= GGML_TYPE_COUNT before tensor/type access. JNI uses only whisper_init_from_file_with_params_no_state; Whisper VAD and Parakeet are not used. Artifact guard verification requires invalid tensor header in both shipped ABIs. See docs/security/android-release-20261029.md for source, artifact and native test evidence.",
-      "reviewer": "Codex \u2014 Android staged-source and native-path review, 2026-10-29",
-      "disposition": "not-reachable"
-    },
-    {
       "id": "RUSTSEC-2024-0370",
       "purl": "pkg:cargo/proc-macro-error@1.0.4",
       "platform": "windows",
@@ -142,96 +22,6 @@
       "disposition": "not-reachable"
     },
     {
-      "id": "CVE-2026-110810",
-      "purl": "pkg:generic/ggml-org/whisper.cpp@371b5a7561823ab2bb32142d2751e35e7534727b",
-      "platform": "windows",
-      "modified": "2026-10-28T11:06:35.680567752Z",
-      "expires": "2026-11-27",
-      "reason": "Writer already checks 0 <= ttype < GGML_TYPE_COUNT before tensor type-table access. Reapplying encoder-checkpoints.py and harden-whisper-model.py reproduces shipped source hash a188781efee33e97c438ec40c3ba55570d6d8e94e339e9bb8f73dbd88f4ed333. Both exact locked Windows workers reject all 17 malformed-model probes, including -1 and INT32_MAX types. Optional VAD weights cannot be supplied through Writer and Parakeet is not shipped. Current advisory still names the same loader/fix. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-116096",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "windows",
-      "modified": "2026-10-28T10:46:14.135519482Z",
-      "expires": "2026-11-27",
-      "reason": "Pocket-TTS requires a loaded mmproj model. Writer supplies only its text-model catalog file, no --mmproj, no multimodal request content or user-controlled worker options. Upstream server-context.cpp at dbe4c3e loads mtmd only when mmproj.path is nonempty. The worker environment is cleared and each loopback worker requires a per-launch secret. This does not clear direct standalone llama-server invocation. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-116467",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "windows",
-      "modified": "2026-10-29T02:30:56.840077353Z",
-      "expires": "2026-11-27",
-      "reason": "Mirostat assertion path is not used by Writer: pinned common_params_sampling.mirostat defaults to 0, common_sampler_init selects Mirostat only for modes 1/2, and Writer sends a fixed temperature-zero request without a sampler override. User text is serialized inside messages, never merged into generation options. Launch environment is cleared; loopback worker requires a per-launch secret. Standalone invocation is outside this disposition. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-118375",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "windows",
-      "modified": "2026-11-05T07:59:50.502758709Z",
-      "expires": "2026-11-27",
-      "reason": "The vulnerable ggml-rpc RDMA transport (rpc-server rdma_recv) is not compiled or shipped: both Windows source-build receipts set GGML_RPC=OFF. Rechecked 2026-11-11 on the exact 0.41.0 payload (build 4f22bfc7, same locked llama-server.exe bytes as 0.40.7): no ggml-rpc DLL or rpc-server; both llama-server.exe lack rpc_serve_client, recv_msg and rdma_recv, and report \"RPC not supported in this build\". Their only RPC string is the client-side ggml_backend_rpc_add_server lookup, which fails without the backend. See docs/security/windows-0410-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory and exact Windows 0.41.0 payload review, 2026-11-11",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "CVE-2026-119052",
-      "purl": "pkg:generic/ggml-org/llama.cpp@b11393",
-      "platform": "windows",
-      "modified": "2026-11-11T07:29:03.225239556Z",
-      "expires": "2026-11-27",
-      "reason": "Affects only the ggml-rpc server's recv_msg length handling in rpc-server. Writer's Windows text runtime is built with GGML_RPC=OFF and ships no RPC server. Rechecked 2026-11-11 on the exact 0.41.0 payloads (builds 4f22bfc7 and 28d8d4cb, same locked llama-server.exe bytes as 0.40.7): no ggml-rpc DLL or rpc-server; both llama-server.exe lack rpc_serve_client, recv_msg and rdma_recv, and report \"RPC not supported in this build\". Their only RPC string is the client-side ggml_backend_rpc_add_server lookup, which fails without the backend. See docs/security/windows-0410-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory and exact Windows 0.41.0 payload review, 2026-11-11",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0370",
-      "purl": "pkg:cargo/zvariant@5.15.0",
-      "platform": "windows",
-      "modified": "2026-10-17T15:30:02.390032532Z",
-      "expires": "2026-11-27",
-      "reason": "Unmaintained standalone D-Bus crate pulled into the conservative lock by tauri-plugin-single-instance 2.4.4 Linux-only zbus dependency; absent from the complete Windows workspace normal/build/dev dependency graph. Even upstream single-instance 2.5.5 still uses zbus 5.9; track its zbus 6 migration. Windows-only non-applicability, not acceptance of a reachable issue. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0371",
-      "purl": "pkg:cargo/zbus_names@4.3.4",
-      "platform": "windows",
-      "modified": "2026-10-17T15:30:02.407875527Z",
-      "expires": "2026-11-27",
-      "reason": "Unmaintained standalone D-Bus crate pulled into the conservative lock by tauri-plugin-single-instance 2.4.4 Linux-only zbus dependency; absent from the complete Windows workspace normal/build/dev dependency graph. Even upstream single-instance 2.5.5 still uses zbus 5.9; track its zbus 6 migration. Windows-only non-applicability, not acceptance of a reachable issue. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0372",
-      "purl": "pkg:cargo/zvariant_derive@5.15.0",
-      "platform": "windows",
-      "modified": "2026-10-17T15:30:02.394812511Z",
-      "expires": "2026-11-27",
-      "reason": "Unmaintained standalone D-Bus crate pulled into the conservative lock by tauri-plugin-single-instance 2.4.4 Linux-only zbus dependency; absent from the complete Windows workspace normal/build/dev dependency graph. Even upstream single-instance 2.5.5 still uses zbus 5.9; track its zbus 6 migration. Windows-only non-applicability, not acceptance of a reachable issue. See docs/security/windows-0406-dependencies.md.",
-      "reviewer": "Codex \u2014 advisory, source, target graph and exact Windows runtime review, 2026-10-28",
-      "disposition": "not-reachable"
-    },
-    {
-      "id": "RUSTSEC-2026-0486",
-      "purl": "pkg:cargo/rustix@1.1.4",
-      "platform": "windows",
-      "modified": "2026-11-11T08:45:02.466292839Z",
-      "expires": "2026-12-09",
-      "reason": "Affects only rustix::fs xattr functions (getxattr, lgetxattr, fgetxattr, listxattr, llistxattr, flistxattr), which exist only on Unix targets. rustix reaches Cargo.lock through Unix-only dependencies (tempfile, xattr/tar, zbus, x11rb, async-io). The complete Windows workspace graph (cargo tree --workspace --all-features --target x86_64-pc-windows-msvc, normal, build and dev edges; 312 crates) contains no rustix, xattr or tar, and the exact 0.41.0 tricktic-dictate.exe (build 28d8d4cb) contains no rustix code. Target absence, not acceptance of a reachable issue; upgrading rustix to 1.1.6 removes it. See docs/security/windows-0410-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.0 payload review, 2026-11-11",
-      "disposition": "not-reachable"
-    },
-    {
       "id": "RUSTSEC-2026-0543",
       "purl": "pkg:cargo/chrono@0.4.45",
       "platform": "windows",
@@ -249,6 +39,86 @@
       "expires": "2026-12-18",
       "reason": "ReDoS from crafted single-branch repeated extglobs (CVE-2026-112366); no patched version (4.0.7 is the latest and last affected). Build scope only: picomatch is used by Vite and json-schema-to-typescript at build time on the repository's own glob patterns, never on input from users or the network. It is not in the installer payload (no file in the extracted payload contains it). See docs/security/windows-0413-dependencies.md. Upgrade when a fixed release exists.",
       "reviewer": "Project maintainer (approved 2026-11-18, 0.41.3 release)",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "CVE-2026-110810",
+      "purl": "pkg:generic/ggml-org/whisper.cpp@371b5a7561823ab2bb32142d2751e35e7534727b",
+      "platform": "windows",
+      "modified": "2026-12-08T10:06:37.238913467Z",
+      "expires": "2026-12-26",
+      "reason": "OSV updated the record on 2026-12-08; its substance is unchanged (whisper_model_load ttype out-of-bounds read from a local model file, fixed in 1.9.5). Writer's shipped source already checks 0 <= ttype < GGML_TYPE_COUNT before the type-table access (harden-whisper-model.py). The exact 0.41.5 payload (build 67bb9e19) ships the same whisper-server.exe bytes as 0.41.4 (Vulkan 28907ac2\u2026), which rejected all 17 malformed-model probes including -1 and INT32_MAX types. Writer loads only catalog models it downloaded and verified by hash. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "CVE-2026-137057",
+      "purl": "pkg:generic/ggml-org/llama.cpp@b12556",
+      "platform": "windows",
+      "modified": "2026-12-08T15:04:23.007247679Z",
+      "expires": "2026-12-26",
+      "reason": "Integer underflow in llama_grammar_parser::parse_sequence() when a request supplies a GBNF repetition with max lower than min. Writer never sends a grammar field: it sends only a json_schema from output_schema(), whose only bounded repetition is minItems == maxItems (the span count), so max < min cannot occur. llama-server is started by Writer on 127.0.0.1 with a random port, --parallel 1 and a per-launch --api-key-file, so other callers cannot submit a grammar. The exact 0.41.5 llama-server.exe bytes are unchanged from 0.41.4. Upgrade to b12604 or later with the next text-runtime rebuild. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "CVE-2026-137567",
+      "purl": "pkg:generic/ggml-org/llama.cpp@b12556",
+      "platform": "windows",
+      "modified": "2026-12-08T15:04:40.867025108Z",
+      "expires": "2026-12-26",
+      "reason": "Out-of-bounds write in the ggml RPC server's RPC_CMD_COPY_TENSOR handler. Writer's Windows text runtime is built with GGML_RPC=OFF and ships no RPC server. Rechecked on the exact 0.41.5 payload (build 67bb9e19): no ggml-rpc DLL or rpc-server; both llama-server.exe (cpu 01a55be8\u2026, vulkan eb98726e\u2026) lack rpc_serve_client, recv_msg and rdma_recv and report \"RPC not supported in this build\"; their only RPC string is the client-side ggml_backend_rpc_add_server lookup. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "CVE-2026-144456",
+      "purl": "pkg:generic/FFmpeg/FFmpeg@8.0.3",
+      "platform": "windows",
+      "modified": "2026-12-09T01:12:29.771222203Z",
+      "expires": "2026-12-26",
+      "reason": "NULL dereference in the DASH demuxer (libavformat/dashdec.c). Writer's FFmpeg is configured with --disable-everything --disable-network and enables only the matroska, ogg, mov, wav and mp3 demuxers. The exact shipped 0.41.5 ffmpeg.exe, run on Windows with -demuxers, lists only those five; no DASH demuxer is compiled in. Upgrade to 8.0.4 or later with the next runtime rebuild. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "CVE-2026-145314",
+      "purl": "pkg:generic/FFmpeg/FFmpeg@8.0.3",
+      "platform": "windows",
+      "modified": "2026-12-08T15:07:39.916644237Z",
+      "expires": "2026-12-26",
+      "reason": "Heap out-of-bounds write in the MPEG-1/2 video decoder (libavcodec/mpeg12dec.c). Writer's FFmpeg enables only audio decoders (aac, alac, flac, mp3, opus, vorbis and six PCM formats). The exact shipped 0.41.5 ffmpeg.exe, run on Windows with -decoders, lists only those 12 audio decoders; no MPEG-1/2 video decoder is compiled in (the mpeg1video/mpeg2video strings are the always-linked codec descriptor table). Upgrade to 8.0.4 or later with the next runtime rebuild. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "RUSTSEC-2026-0370",
+      "purl": "pkg:cargo/zvariant@5.15.0",
+      "platform": "windows",
+      "modified": "2026-10-17T15:30:02.390032532Z",
+      "expires": "2026-12-26",
+      "reason": "Unmaintained standalone D-Bus crate pulled into Cargo.lock by tauri-plugin-single-instance's Linux-only zbus dependency. Rechecked 2026-12-09: cargo tree --workspace --all-features --target x86_64-pc-windows-msvc -e normal,build,dev -i zvariant prints nothing, and so does -i zbus. No patched release; target absence on Windows, not acceptance of a reachable issue. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "RUSTSEC-2026-0371",
+      "purl": "pkg:cargo/zbus_names@4.3.4",
+      "platform": "windows",
+      "modified": "2026-10-17T15:30:02.407875527Z",
+      "expires": "2026-12-26",
+      "reason": "Unmaintained standalone D-Bus crate pulled into Cargo.lock by tauri-plugin-single-instance's Linux-only zbus dependency. Rechecked 2026-12-09: cargo tree --workspace --all-features --target x86_64-pc-windows-msvc -e normal,build,dev -i zbus_names prints nothing, and so does -i zbus. No patched release; target absence on Windows, not acceptance of a reachable issue. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "disposition": "not-reachable"
+    },
+    {
+      "id": "RUSTSEC-2026-0372",
+      "purl": "pkg:cargo/zvariant_derive@5.15.0",
+      "platform": "windows",
+      "modified": "2026-10-17T15:30:02.394812511Z",
+      "expires": "2026-12-26",
+      "reason": "Unmaintained standalone D-Bus crate pulled into Cargo.lock by tauri-plugin-single-instance's Linux-only zbus dependency. Rechecked 2026-12-09: cargo tree --workspace --all-features --target x86_64-pc-windows-msvc -e normal,build,dev -i zvariant_derive prints nothing, and so does -i zbus. No patched release; target absence on Windows, not acceptance of a reachable issue. See docs/security/windows-0415-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
       "disposition": "not-reachable"
     }
   ],

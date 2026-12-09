@@ -117,3 +117,10 @@ test('a dictation refused for storage says storage is full and where to free spa
   await expect(page.locator('#title')).toHaveText('Needs attention');
   await expect(page.locator('#detail')).toHaveText('capture_failed · Audio saved');
 });
+
+test('a dictation the microphone sent no sound to says nothing was heard', async ({ page }) => {
+  await setup(page);
+  await emit(page, 'writer-session', { ...snapshot('error'), error_code: 'audio_missing', audio_saved: false });
+  await expect(page.locator('#title')).toHaveText('Nothing was heard');
+  await expect(page.locator('#detail')).toHaveText('The microphone sent no sound · Nothing recorded');
+});

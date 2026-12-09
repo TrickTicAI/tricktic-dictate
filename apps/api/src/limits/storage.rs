@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, Weak,
     },
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::Semaphore;
 mod file_identity;
@@ -15,6 +15,19 @@ mod file_identity;
 /// A dictation makes several reservations within a few seconds; one walk after
 /// the burst covers them all without competing with the saves themselves.
 const SETTLE: Duration = Duration::from_secs(2);
+/// A save is followed by a background walk only when the last one is older
+/// than this, or when the upper bound has come within `headroom` of a limit.
+/// Writer's own writes are already in the bound; a walk only finds deletions
+/// and growth outside Writer, which is never this urgent with space to spare.
+const WALK_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// The desktop's entry cap: far beyond any dictation history, still a bound.
+const DESKTOP_ENTRIES: u64 = 2_000_000;
+/// Within this much of a byte or entry limit, every save is followed by a
+/// background walk, so the bound is re-based long before a save would have to
+/// walk in the foreground.
+fn headroom(limit: u64, floor: u64) -> u64 {
+    (limit / 8).max(floor).min(limit)
+}
 
 pub(crate) struct StorageBudget {
     root: PathBuf,
@@ -24,11 +37,16 @@ pub(crate) struct StorageBudget {
     /// and change at runtime when the desktop user picks a storage limit.
     device_limit: AtomicU64,
     storage_limit: AtomicU64,
+    /// Files and folders all roots together may hold, as now in force.
+    entry_limit: AtomicU64,
     pub uploads: Arc<Semaphore>,
     admission: tokio::sync::Mutex<()>,
     reserved: Mutex<HashMap<PathBuf, u64>>,
     ledger: Mutex<Ledger>,
     walked: tokio::sync::Notify,
+    /// File identities from earlier walks, so a walk opens only new or changed
+    /// files instead of every file in the history.
+    identities: Arc<Mutex<IdentityCache>>,
 }
 /// Directory walks cost seconds on a large Windows history (every file is opened
 /// for its identity), so a save never waits for one while a measurement exists.
@@ -51,6 +69,8 @@ struct Ledger {
     samples: HashMap<PathBuf, Sample>,
     refreshing: bool,
     stale: bool,
+    /// When the last walk that recorded a measurement began.
+    last_walk: Option<Instant>,
 }
 #[derive(Clone, Copy)]
 struct Sample {
@@ -65,6 +85,7 @@ struct WalkStart {
     walk: u64,
     released_bytes: u64,
     released: u64,
+    at: Instant,
 }
 impl Ledger {
     fn begin(&mut self) -> WalkStart {
@@ -74,9 +95,11 @@ impl Ledger {
             walk: self.walks,
             released_bytes: self.released_bytes,
             released: self.released,
+            at: Instant::now(),
         }
     }
     fn record(&mut self, start: WalkStart, measured: HashMap<PathBuf, (u64, usize)>) {
+        self.last_walk = Some(start.at);
         for (path, (bytes, entries)) in measured {
             let sample = Sample {
                 walk: start.walk,
@@ -114,11 +137,13 @@ impl StorageBudget {
             uploads: Arc::new(Semaphore::new(limits.uploads)),
             device_limit: AtomicU64::new(limits.device_storage_bytes),
             storage_limit: AtomicU64::new(limits.storage_bytes),
+            entry_limit: AtomicU64::new(limits.storage_entries as u64),
             limits,
             admission: tokio::sync::Mutex::new(()),
             reserved: Mutex::new(HashMap::new()),
             ledger: Mutex::new(Ledger::default()),
             walked: tokio::sync::Notify::new(),
+            identities: Arc::default(),
         })
     }
     pub fn include(self: &Arc<Self>, root: PathBuf) {
@@ -141,7 +166,9 @@ impl StorageBudget {
         if self.admit_cached(owner, &path, bytes)
             || (self.first_walk(owner).await && self.admit_cached(owner, &path, bytes))
         {
-            self.refresh(SETTLE);
+            if self.walk_due(owner) {
+                self.refresh(SETTLE);
+            }
             return Ok(Reservation {
                 budget: self.clone(),
                 path,
@@ -158,7 +185,7 @@ impl StorageBudget {
         };
         let mut paths = vec![self.root.clone(), owner.to_owned()];
         paths.extend(extras.iter().cloned());
-        let measured = measure(paths).await?;
+        let measured = measure_cached(paths, &self.identities).await?;
         let (mut used, mut global_entries) = measured[&self.root];
         for root in &extras {
             let (bytes, entries) = measured[root];
@@ -177,9 +204,8 @@ impl StorageBudget {
         // Counting streamed bytes as well as their reservation is conservative.
         if used.saturating_add(total).saturating_add(bytes) > self.storage_limit()
             || local.saturating_add(own).saturating_add(bytes) > self.device_limit()
-            || global_entries.saturating_add(reserved.len().saturating_mul(4))
-                >= self.limits.storage_entries
-            || entries >= self.limits.storage_entries
+            || global_entries.saturating_add(reserved.len().saturating_mul(4)) >= self.entry_limit()
+            || entries >= self.entry_limit()
         {
             return Err(super::storage_full());
         }
@@ -206,6 +232,50 @@ impl StorageBudget {
     pub(super) fn refreshing(&self) -> bool {
         self.ledger.lock().unwrap().refreshing
     }
+    /// Files whose identity a walk has had to look up (open, on Windows).
+    #[cfg(test)]
+    pub(super) fn identity_lookups(&self) -> u64 {
+        self.identities.lock().unwrap().lookups
+    }
+    #[cfg(test)]
+    pub(super) fn age_last_walk(&self, by: Duration) {
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.last_walk = ledger.last_walk.and_then(|at| at.checked_sub(by));
+    }
+    /// Whether a cached admission should be followed by a background walk:
+    /// the last walk is old, or the bound is close enough to a limit that it
+    /// should be re-based before a save would have to walk in the foreground.
+    fn walk_due(&self, owner: &Path) -> bool {
+        let ledger = self.ledger.lock().unwrap();
+        if ledger
+            .last_walk
+            .is_none_or(|at| at.elapsed() >= WALK_INTERVAL)
+        {
+            return true;
+        }
+        let extras = self.extra_roots.lock().unwrap().clone();
+        let Some((mut used, mut global_entries)) = ledger.bounded(&self.root) else {
+            return true;
+        };
+        for root in &extras {
+            let Some((bytes, entries)) = ledger.bounded(root) else {
+                return true;
+            };
+            used = used.saturating_add(bytes);
+            global_entries = global_entries.saturating_add(entries);
+        }
+        let Some((local, entries)) = ledger.bounded(owner) else {
+            return true;
+        };
+        let entry_limit = self.entry_limit() as u64;
+        let near = |value: u64, limit: u64, floor: u64| {
+            value.saturating_add(headroom(limit, floor)) > limit
+        };
+        near(used, self.storage_limit(), 256 << 20)
+            || near(local, self.device_limit(), 256 << 20)
+            || near(global_entries as u64, entry_limit, 2048)
+            || near(entries as u64, entry_limit, 2048)
+    }
     /// Bytes one owner's saved data may use, as now in force.
     pub(crate) fn device_limit(&self) -> u64 {
         self.device_limit.load(Ordering::Acquire)
@@ -218,7 +288,22 @@ impl StorageBudget {
     /// aggregate cap is raised to at least that limit, so a larger choice is
     /// not silently refused by it; a server keeps its configured cap. Lowering
     /// it below usage only makes new writes wait for freed space.
+    /// Entries all roots together may hold, as now in force.
+    pub(crate) fn entry_limit(&self) -> usize {
+        self.entry_limit.load(Ordering::Acquire) as usize
+    }
     pub(crate) fn set_device_limit(&self, bytes: u64, desktop: bool) {
+        // The entry cap protects a shared server from many tiny files. On a
+        // desktop the user's own byte limit is the budget: about eight entries
+        // per dictation reached 50,000 after ~6,000 dictations, with half the
+        // bytes still free, and every save was then walked and refused. Keep
+        // a cap only as a bound on runaway growth, unless one is configured.
+        if desktop && std::env::var_os("WRITER_MAX_STORAGE_ENTRIES").is_none() {
+            self.entry_limit.store(
+                (self.limits.storage_entries as u64).max(DESKTOP_ENTRIES),
+                Ordering::Release,
+            );
+        }
         let aggregate = if desktop {
             self.limits.storage_bytes.max(bytes)
         } else {
@@ -287,13 +372,12 @@ impl StorageBudget {
             .filter(|(p, _)| p.starts_with(owner))
             .map(|(_, n)| *n)
             .sum();
-        let limits = &self.limits;
         // The same checks as the exact path below, against the upper bound.
         let fits = used.saturating_add(total).saturating_add(bytes) <= self.storage_limit()
             && local.saturating_add(own).saturating_add(bytes) <= self.device_limit()
             && global_entries.saturating_add(reserved.len().saturating_add(1).saturating_mul(4))
-                < limits.storage_entries
-            && entries < limits.storage_entries;
+                < self.entry_limit()
+            && entries < self.entry_limit();
         if fits {
             reserved.insert(path.to_owned(), bytes);
         }
@@ -328,7 +412,7 @@ impl StorageBudget {
                 };
                 paths.push(budget.root.clone());
                 paths.extend(budget.extra_roots.lock().unwrap().iter().cloned());
-                let measured = measure(paths).await;
+                let measured = measure_cached(paths, &budget.identities).await;
                 let mut ledger = budget.ledger.lock().unwrap();
                 if let Ok(measured) = measured {
                     ledger.record(start, measured);
@@ -359,10 +443,96 @@ impl Drop for Reservation {
 /// Bytes and entries below each path, in one pass: a path inside another is
 /// counted while its ancestor is walked. No symlink traversal. Include sidecars,
 /// tombstones and incomplete writes.
+#[cfg(test)]
 pub(super) async fn measure(
     paths: Vec<PathBuf>,
 ) -> Result<HashMap<PathBuf, (u64, usize)>, ApiError> {
-    Ok(measure_detail(paths, None).await?.0)
+    Ok(measure_detail(paths, None, IdentityCache::default())
+        .await?
+        .0)
+}
+/// The same walk, reusing identities a previous walk looked up for files that
+/// have not changed since. Only new or changed files are opened.
+async fn measure_cached(
+    paths: Vec<PathBuf>,
+    cache: &Arc<Mutex<IdentityCache>>,
+) -> Result<HashMap<PathBuf, (u64, usize)>, ApiError> {
+    // A walk running at the same time starts from an empty cache rather than
+    // waiting; whichever finishes last leaves its identities for the next.
+    let previous = IdentityCache {
+        files: std::mem::take(&mut cache.lock().unwrap().files),
+        lookups: 0,
+        linked_names_only: true,
+    };
+    let (measured, _, current) = measure_detail(paths, None, previous).await?;
+    let mut shared = cache.lock().unwrap();
+    shared.files = current.files;
+    shared.lookups = shared.lookups.saturating_add(current.lookups);
+    Ok(measured)
+}
+/// File identity by path, valid while the file's size and times are unchanged.
+#[derive(Default)]
+pub(super) struct IdentityCache {
+    files: HashMap<PathBuf, Known>,
+    /// How many identities were looked up rather than reused.
+    lookups: u64,
+    /// Look up only files Writer itself may hard-link into a quota root: the
+    /// audio a native import links into history. Any other name counts as its
+    /// own bytes, which is what it is. On Windows a lookup opens the file, so
+    /// this keeps a walk from opening every metadata file in the history.
+    linked_names_only: bool,
+}
+/// Names `recordings::disk` links from a native journal into history.
+const LINKED_NAMES: [&str; 3] = ["audio", "audio.wav", "prepared.pcm"];
+struct Known {
+    bytes: u64,
+    modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+    identity: Option<file_identity::Identity>,
+}
+impl IdentityCache {
+    fn identity(
+        &mut self,
+        previous: &mut HashMap<PathBuf, Known>,
+        path: &Path,
+        metadata: &std::fs::Metadata,
+    ) -> Option<file_identity::Identity> {
+        if self.linked_names_only
+            && !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| LINKED_NAMES.contains(&name))
+        {
+            return None;
+        }
+        let (bytes, modified, created) = (
+            metadata.len(),
+            metadata.modified().ok(),
+            metadata.created().ok(),
+        );
+        let known = match previous.remove(path) {
+            Some(known)
+                if known.bytes == bytes
+                    && known.modified == modified
+                    && known.created == created
+                    && modified.is_some() =>
+            {
+                known
+            }
+            _ => {
+                self.lookups = self.lookups.saturating_add(1);
+                Known {
+                    bytes,
+                    modified,
+                    created,
+                    identity: file_identity::get(path, metadata),
+                }
+            }
+        };
+        let identity = known.identity;
+        self.files.insert(path.to_owned(), known);
+        identity
+    }
 }
 /// Read-only desktop usage, using the same file identity rules as admission.
 pub(crate) async fn usage(
@@ -370,18 +540,26 @@ pub(crate) async fn usage(
     models: PathBuf,
     state: PathBuf,
 ) -> Result<(u64, u64, u64, u64), ApiError> {
-    let (totals, audio) = measure_detail(
+    let (totals, audio, _) = measure_detail(
         vec![data.clone(), models.clone(), state.clone()],
         Some(data.clone()),
+        IdentityCache::default(),
     )
     .await?;
     Ok((totals[&data].0, audio, totals[&models].0, totals[&state].0))
 }
+type Measured = (HashMap<PathBuf, (u64, usize)>, u64, IdentityCache);
 async fn measure_detail(
     paths: Vec<PathBuf>,
     audio_root: Option<PathBuf>,
-) -> Result<(HashMap<PathBuf, (u64, usize)>, u64), ApiError> {
+    previous: IdentityCache,
+) -> Result<Measured, ApiError> {
     tokio::task::spawn_blocking(move || {
+        let mut cache = IdentityCache {
+            linked_names_only: previous.linked_names_only,
+            ..Default::default()
+        };
+        let mut previous = previous.files;
         let mut audio_bytes = 0_u64;
         let mut audio_seen = HashMap::<file_identity::Identity, u64>::new();
         let paths: BTreeSet<PathBuf> = paths.into_iter().collect();
@@ -415,7 +593,7 @@ async fn measure_detail(
                         match entry.metadata() {
                             Ok(m) => {
                                 bytes = m.len();
-                                identity = file_identity::get(&path, &m);
+                                identity = cache.identity(&mut previous, &path, &m);
                             }
                             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                             Err(e) => return Err(storage(e)),
@@ -466,7 +644,7 @@ async fn measure_detail(
                 }
             }
         }
-        Ok((totals, audio_bytes))
+        Ok((totals, audio_bytes, cache))
     })
     .await
     .map_err(storage)?

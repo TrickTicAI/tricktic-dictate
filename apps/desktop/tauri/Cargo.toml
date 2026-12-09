@@ -1,6 +1,6 @@
 [package]
 name = "metrix-writer-desktop"
-version = "0.41.4"
+version = "0.41.5"
 edition = "2021"
 publish = false
 
@@ -23,6 +23,7 @@ reqwest.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tempfile = "3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fs2 = "0.4"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
