@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Job, ProviderId, RecordingMetadata, Settings, Vocabulary } from '@metrix-writer/contracts';
 import type { DesktopPreferences } from '@metrix-writer/contracts/desktop';
 import { useRecorder, type Recording } from './recorder';
-import { languageCapabilityIssue, languageCatalog } from './features/language';
+import { currentModel, languageCapabilityIssue, languageCatalog } from './features/language';
 import { activeVocabulary, vocabularyApi } from './features/vocabulary';
 import { useTranscription } from './features/transcripts/useTranscription';
 import { modeApi, type ModeProfile } from './features/modes/api';
@@ -134,6 +134,8 @@ const defaults: Settings = {
 function loadSettings(): Settings {
   try {
     const stored = JSON.parse(localStorage.getItem('writer-preferences') || 'null') as Settings | null;
+    // A retired model moves to its replacement rather than resetting every saved preference.
+    if (stored?.transcription?.selection) stored.transcription.selection = currentModel(stored.transcription.selection);
     if (stored && ['en', 'he'].includes(stored.ui_language) && ['en', 'he', 'mixed'].includes(stored.transcription.input_language) &&
       languageCatalog.models.some(model => model.selection.provider === stored.transcription.selection.provider && model.selection.model === stored.transcription.selection.model) &&
       (stored.transcription.output_language.mode === 'preserve' || ['en', 'he'].includes(stored.transcription.output_language.language))) {

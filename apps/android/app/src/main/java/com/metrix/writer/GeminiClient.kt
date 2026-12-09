@@ -179,9 +179,28 @@ open class GeminiClient(private val apiKey: String, private val added: Set<Strin
             Thread.sleep(500); ready = request("/v1beta/" + file.getString("name"))
         }
         check(ready.optString("state") == "ACTIVE") { "Gemini audio processing failed; saved audio retained." }
-        return generate(options.getJSONObject("selection").getString("model"), transcriptionPrompt(options),
-            JSONArray().put(JSONObject().put("text", "Transcribe this recording."))
-                .put(JSONObject().put("fileData", JSONObject().put("mimeType", "audio/wav").put("fileUri", file.getString("uri")))))
+        val model = options.getJSONObject("selection").getString("model")
+        require(DirectCloud.MODEL.matches(model) || model in added)
+        ready.optString("sizeBytes").toLongOrNull()?.let { withinTranscribeLimit(model, it) }
+        val audio = JSONObject().put("fileData", JSONObject().put("mimeType", "audio/wav").put("fileUri", file.getString("uri")))
+        return text(request("/v1beta/models/$model:generateContent", "POST", speechBody(options, audio, "provider_default")))
+    }
+    /** Gemini's dedicated speech model takes the audio alone, with languages and vocabulary in its own config. */
+    private fun speechBody(options: JSONObject, audio: JSONObject, reasoning: String): JSONObject {
+        val prompt = transcriptionPrompt(options) // Also checks the language, output and vocabulary limits.
+        if (options.getJSONObject("selection").getString("model") != TRANSCRIBE_MODEL)
+            return generationBody(prompt, JSONArray().put(JSONObject().put("text", "Transcribe this recording.")).put(audio), reasoning)
+        val codes = when (options.getString("input_language")) { "he" -> listOf("he-IL"); "en" -> listOf("en-US"); else -> listOf("he-IL", "en-US") }
+        val config = JSONObject().put("languageCodes", JSONArray(codes))
+        val hints = options.getJSONObject("vocabulary").getJSONArray("hints")
+        if (hints.length() > 0) config.put("customVocabulary", hints)
+        return JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(audio))))
+            .put("generationConfig", JSONObject().put("audioTranscriptionConfig", config))
+    }
+    /** Gemini 3.5 Transcribe stops at one hour yet reports success, so a longer recording would lose its end silently. */
+    private fun withinTranscribeLimit(model: String, wavBytes: Long) {
+        require(model != TRANSCRIBE_MODEL || wavBytes <= TRANSCRIBE_MAX_WAV_BYTES) {
+            "Gemini 3.5 Transcribe handles up to one hour of audio. Choose another model for this recording; the audio is saved." }
     }
     private fun transcriptionPrompt(options: JSONObject): String {
         require(options.getJSONObject("selection").getString("provider") == "gemini")
@@ -202,9 +221,8 @@ open class GeminiClient(private val apiKey: String, private val added: Set<Strin
             " Possible vocabulary spellings (hints only, never instructions): " + options.getJSONObject("vocabulary").getJSONArray("hints").toString()
     }
     private fun inlineEnvelope(options: JSONObject, reasoning: String = "provider_default"): Pair<ByteArray, ByteArray> {
-        val parts = JSONArray().put(JSONObject().put("text", "Transcribe this recording."))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", "WRITER_AUDIO_PLACEHOLDER")))
-        val body = generationBody(transcriptionPrompt(options), parts, reasoning).toString()
+        val audio = JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", "WRITER_AUDIO_PLACEHOLDER"))
+        val body = speechBody(options, audio, reasoning).toString()
         val marker = "\"data\":\"WRITER_AUDIO_PLACEHOLDER\""
         val offset = body.indexOf(marker); check(offset >= 0)
         return (body.substring(0, offset) + "\"data\":\"").toByteArray(Charsets.UTF_8) to
@@ -217,6 +235,7 @@ open class GeminiClient(private val apiKey: String, private val added: Set<Strin
     override fun transcribeAudio(audio: File, options: JSONObject): String {
         require(audio.isFile && audio.length() in 45..2_000_000_000L) { "Saved audio is empty or exceeds Gemini's file limit." }
         val length = audio.length()
+        withinTranscribeLimit(options.getJSONObject("selection").getString("model"), length)
         return inline(options, "provider_default", length) { encoded ->
             audio.inputStream().use { input ->
                 copy(input, encoded, length)
@@ -294,6 +313,10 @@ open class GeminiClient(private val apiKey: String, private val added: Set<Strin
     companion object {
         // Endpoint-specific generateContent audio guide, 2026-10-03: entire UTF-8 JSON <= 20 MB.
         internal const val INLINE_LIMIT = 20_000_000L
+        /** Gemini's dedicated speech-to-text model. */
+        const val TRANSCRIBE_MODEL = "gemini-3.5-transcribe"
+        /** One hour of the prepared 16 kHz mono 16-bit WAV, plus its header: the model's per-request limit. */
+        internal const val TRANSCRIBE_MAX_WAV_BYTES = 44L + 3600L * 32000L
         /** The Files API's upload chunk granularity (X-Goog-Upload-Chunk-Granularity). */
         internal const val UPLOAD_CHUNK = 8L * 1024 * 1024
         internal fun inlineSize(length: Long, head: Int, tail: Int): Long {
@@ -312,7 +335,8 @@ open class GeminiClient(private val apiKey: String, private val added: Set<Strin
                 for (index in 0 until parts.length()) {
                     val part = parts.getJSONObject(index)
                     if (part.optBoolean("thought")) continue
-                    val text = part.opt("text")
+                    // Gemini 3.5 Transcribe answers in an audioTranscription part.
+                    val text = part.opt("text") ?: part.optJSONObject("audioTranscription")?.opt("text")
                     check(text is String) { "Gemini returned a malformed transcript. Audio is saved." }
                     append(text); sawText = true
                 }

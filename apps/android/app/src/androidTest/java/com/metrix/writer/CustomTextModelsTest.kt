@@ -52,7 +52,7 @@ class CustomTextModelsTest : AndroidTestCase() {
 
     fun testValidationRejectsDuplicatesBuiltInsAndOverLimit() {
         assertNull(CustomTextModels.validate(listOf(CustomTextModel("openai", "gpt-5.6-terra"))))
-        assertNotNull(CustomTextModels.validate(listOf(CustomTextModel("openai", "gpt-4.1-mini"))))
+        assertNotNull(CustomTextModels.validate(listOf(CustomTextModel("openai", "gpt-6-luna"))))
         assertNotNull(CustomTextModels.validate(listOf(CustomTextModel("openai", "one"), CustomTextModel("openai", "one"))))
         assertNull(CustomTextModels.validate(listOf(CustomTextModel("openai", "one"), CustomTextModel("gemini", "one"))))
         assertNotNull(CustomTextModels.validate((1..CustomTextModels.LIMIT + 1).map { CustomTextModel("openai", "model-$it") }))
@@ -106,6 +106,59 @@ class CustomTextModelsTest : AndroidTestCase() {
         client.cleanup("grok-4.6", "hello there", "provider_default", "Fixture polish instructions.")
         body = JSONObject(connection!!.sent.toString("UTF-8"))
         assertFalse(body.has("reasoning_effort"))
+    }
+
+    fun testOpenAiCleanupSendsNoTemperature() {
+        // OpenAI's reasoning models refuse temperature 0 unless reasoning is off (measured 2026-12-09).
+        for (reasoning in listOf("provider_default", "off", "medium")) {
+            var connection: Response? = null
+            val client = CompatibleCloudClient("openai", "fixture-only-secret") { url -> Response(url, body = chat).also { connection = it } }
+            assertEquals("Polished text.", client.cleanup("gpt-6-luna", "hello there", reasoning, "Fixture polish instructions."))
+            val body = JSONObject(connection!!.sent.toString("UTF-8"))
+            assertEquals("https://api.openai.com/v1/chat/completions", connection!!.url.toString())
+            assertEquals("gpt-6-luna", body.getString("model"))
+            assertFalse(body.has("temperature"))
+            assertEquals(CustomTextModels.effort(reasoning) != null, body.has("reasoning_effort"))
+        }
+    }
+
+    fun testRetiredModelsMoveToTheirReplacement() {
+        for (model in listOf("whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"))
+            assertEquals("gpt-transcribe", CloudProviders.currentModel("openai", model))
+        assertEquals("openai/gpt-6-luna", CloudProviders.currentChoice("openai/gpt-4.1-mini"))
+        assertEquals("off", CloudProviders.currentChoice("off"))
+        assertEquals("gemini/gemini-3.8-flash", CloudProviders.currentChoice("gemini/gemini-3.8-flash"))
+        val selection = JSONObject().put("provider", "openai").put("model", "whisper-1")
+        assertEquals("gpt-transcribe", CloudProviders.currentSelection(selection).getString("model"))
+        assertEquals("whisper-1", selection.getString("model"))
+        val speech = CloudProviders.get("openai").speech.map { it.id }
+        assertEquals(listOf("gpt-transcribe"), speech)
+        assertTrue(CloudProviders.get("openai").cleanup.none { it.id == "gpt-4.1-mini" })
+    }
+
+    fun testGeminiTranscribeSendsAudioAloneWithLanguageCodes() {
+        val reply = "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"שלום Metrix\"}}]}}]}"
+        val audio = File(context.cacheDir, "transcribe-${UUID.randomUUID()}.wav").apply { writeBytes(ByteArray(44 + 32000)) }
+        try {
+            for ((language, codes) in listOf("he" to listOf("he-IL"), "en" to listOf("en-US"), "mixed" to listOf("he-IL", "en-US"))) {
+                var connection: Response? = null
+                val client = GeminiClient("fixture-only-secret") { url -> Response(url, body = reply).also { connection = it } }
+                val options = JSONObject().put("selection", JSONObject().put("provider", "gemini").put("model", GeminiClient.TRANSCRIBE_MODEL))
+                    .put("input_language", language).put("output_language", JSONObject().put("mode", "preserve"))
+                    .put("vocabulary", JSONObject().put("hints", org.json.JSONArray().put("Metrix")))
+                assertEquals("שלום Metrix", client.transcribeAudio(audio, options))
+                assertEquals(DirectCloud.ORIGIN + "/v1beta/models/gemini-3.5-transcribe:generateContent", connection!!.url.toString())
+                val sent = JSONObject(connection!!.sent.toString("UTF-8"))
+                assertFalse(sent.has("systemInstruction"))
+                val parts = sent.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+                assertEquals(1, parts.length()); assertTrue(parts.getJSONObject(0).has("inlineData"))
+                val config = sent.getJSONObject("generationConfig")
+                assertFalse(config.has("thinkingConfig")); assertFalse(config.has("temperature"))
+                val transcription = config.getJSONObject("audioTranscriptionConfig")
+                assertEquals(codes, (0 until transcription.getJSONArray("languageCodes").length()).map { transcription.getJSONArray("languageCodes").getString(it) })
+                assertEquals("Metrix", transcription.getJSONArray("customVocabulary").getString(0))
+            }
+        } finally { audio.delete() }
     }
 
     fun testGeminiReasoningUsesThinkingFields() {

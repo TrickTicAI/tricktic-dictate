@@ -10,6 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import com.metrix.writer.ui.design.*
+import com.metrix.writer.ui.settings.hairlineAbove
 import com.metrix.writer.PRODUCT_NAME
 import com.metrix.writer.sync.Contract
 import com.metrix.writer.sync.ContractException
@@ -27,15 +32,39 @@ internal fun importProblem(error: ContractException) = when (error.reason) {
     else -> "This isn't a valid $PRODUCT_NAME settings export. Nothing was changed."
 }
 
-/** One preview row; the same rows serve file import and account restore. */
+/** One preview row; the same rows serve file import and account restore. [note] marks what needs attention. */
 @Composable internal fun PreviewRow(title: String, detail: String, note: String?, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
+    val c = W.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = W.type.rowTitle, color = c.text)
+            Text(detail, style = W.type.small, color = c.text3)
+            note?.let { Text(it, style = W.type.small, color = c.warn) }
         }
         trailing()
+    }
+}
+
+/** A row with a checkbox at its end; the whole row toggles it. */
+@Composable internal fun CheckRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true, tag: String? = null) {
+    SRow(title, Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange).then(tag?.let { Modifier.testTag(it) } ?: Modifier),
+        titleColor = if (enabled) W.colors.text else W.colors.text3) { Check(checked) }
+}
+
+/** Two choices stacked at a preview row's end, for a difference the user resolves. */
+@Composable internal fun PairChoice(first: String, firstOn: Boolean, onFirst: () -> Unit, second: String, secondOn: Boolean, onSecond: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
+        FilterPill(first, firstOn, onFirst)
+        FilterPill(second, secondOn, onSecond)
+    }
+}
+
+/** A group: a title that also anchors settings search, a panel, and an optional footnote. */
+@Composable private fun BackupGroup(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(rememberSearchReveal(title, RoundedCornerShape(Corner.panel)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        GroupTitle(title)
+        Panel(content = content)
+        footer?.let { Footnote(it) }
     }
 }
 
@@ -90,70 +119,80 @@ internal fun importProblem(error: ContractException) = when (error.reason) {
         }
     }
 
+    val c = W.colors
     Page {
-        com.metrix.writer.ui.settings.SettingsSection("Export", "Save your settings and dictionary to a file you can import on another phone or computer. No account needed.") {
-            Text("Included: speech language, dictation engine, polishing and wording choices, polishing instructions, theme, and every dictionary word, correction and snippet.")
-            Text("Never included: API keys, recordings, transcripts, microphone, floating control, permissions and downloaded models.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { exporter.launch("tricktic-dictate-settings.json") }, enabled = !busy, modifier = Modifier.testTag("backup-export")) { Text("Export to a file…") }
-            Text("Anything you typed into a snippet is in the file as written. Keep it somewhere private.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        com.metrix.writer.ui.settings.SettingsSection("Import", "Nothing changes until you review the preview and tap Apply.") {
-            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(settings, { settings = it; previewAgain() }, enabled = !busy); Text("Settings") }
-            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(dictionary, { dictionary = it; previewAgain() }, enabled = !busy); Text("Dictionary") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(replace, { replace = it; previewAgain() }, enabled = !busy && dictionary, modifier = Modifier.testTag("backup-replace"))
-                Spacer(Modifier.width(12.dp))
-                Text(if (replace) "Replace: remove dictionary entries that aren't in the file" else "Merge: add to what's on this phone")
+        BackupGroup("Export", "Snippets are saved as written. Keep the file somewhere private.") {
+            Collapsible("What's included", "Settings and dictionary · never keys or recordings") {
+                Text("Included: speech language, dictation engine, polishing and wording choices, polishing instructions, theme, and every dictionary word, correction and snippet.", style = W.type.small, color = c.text2)
+                Spacer(Modifier.height(6.dp))
+                Text("Never included: API keys, recordings, transcripts, microphone, floating control, permissions and downloaded models.", style = W.type.small, color = c.text3)
             }
-            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && (settings || dictionary), modifier = Modifier.testTag("backup-import")) { Text("Choose a file…") }
+            Box(Modifier.hairlineAbove().padding(vertical = 16.dp)) {
+                WButton("Export to a file…", { exporter.launch("tricktic-dictate-settings.json") }, Modifier.fillMaxWidth(), icon = "upload", enabled = !busy, tag = "backup-export")
+            }
+        }
+        BackupGroup("Import", "Nothing changes until you review the preview and tap Apply.") {
+            Rows {
+                CheckRow("Settings", settings, { settings = it; previewAgain() }, enabled = !busy)
+                CheckRow("Dictionary", dictionary, { dictionary = it; previewAgain() }, enabled = !busy)
+                ToggleRow("Replace the dictionary", replace, { replace = it; previewAgain() }, enabled = !busy && dictionary, tag = "backup-replace",
+                    description = if (replace) "Replace: remove dictionary entries that aren't in the file" else "Merge: add to what's on this phone")
+                Box(Modifier.padding(vertical = 16.dp)) {
+                    WButton("Choose a file…", { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.fillMaxWidth(),
+                        kind = ButtonKind.Secondary, icon = "download", enabled = !busy && (settings || dictionary), tag = "backup-import")
+                }
+            }
         }
         plan?.let { current ->
-            com.metrix.writer.ui.settings.SettingsSection("Preview") {
+            BackupGroup("Preview", "Applying never downloads a model, adds a key, or starts a recording or cloud request.") {
                 val shown = current.items.filter { it.action != "unchanged" }
                 val same = current.items.count { it.action == "unchanged" }
-                if (shown.isEmpty()) Text("Everything in this file is already on this phone.")
-                shown.forEach { item ->
-                    when (item.action) {
-                        "conflict" -> PreviewRow(item.title, item.detail, "Different on this phone. Choose which to keep.") {
-                            Column {
-                                FilterChip(keepLocal[item.id] == true, { keepLocal = keepLocal + (item.id to true) }, label = { Text("This phone") })
-                                FilterChip(keepLocal[item.id] == false, { keepLocal = keepLocal + (item.id to false) }, label = { Text("File") })
+                Rows {
+                    if (shown.isEmpty()) SRow("Everything in this file is already on this phone.")
+                    shown.forEach { item ->
+                        when (item.action) {
+                            "conflict" -> PreviewRow(item.title, item.detail, "Different on this phone. Choose which to keep.") {
+                                PairChoice("This phone", keepLocal[item.id] == true, { keepLocal = keepLocal + (item.id to true) },
+                                    "File", keepLocal[item.id] == false, { keepLocal = keepLocal + (item.id to false) })
                             }
+                            "preserve" -> PreviewRow(item.title, item.detail, "Kept for export, not applied: ${item.reason}")
+                            "remove" -> PreviewRow(item.title, item.detail, null)
+                            else -> PreviewRow(item.title, item.detail, null)
                         }
-                        "preserve" -> PreviewRow(item.title, item.detail, "Kept for export, not applied: ${item.reason}")
-                        "remove" -> PreviewRow(item.title, item.detail, null)
-                        else -> PreviewRow(item.title, item.detail, null)
                     }
-                }
-                if (same > 0) Text("$same already the same on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Applying never downloads a model, adds a key, or starts a recording or cloud request.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { run {
-                        val receipt = store.apply(current.importId, keepLocal)
-                        if (receipt.getString("state") == "applied") { plan = null; file = null; "Imported. You can undo this import below." }
-                        else when (receipt.getString("reason")) {
-                            "stale_preview" -> { plan = null; "Settings or the dictionary changed since this preview. Choose the file again. Nothing was changed." }
-                            "conflict" -> "Choose which version to keep for each difference first."
-                            else -> "Could not save the import. Nothing was changed."
+                    Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (same > 0) Text("$same already the same on this phone.", style = W.type.small, color = c.text3)
+                        ButtonRow {
+                            WButton("Apply", { run {
+                                val receipt = store.apply(current.importId, keepLocal)
+                                if (receipt.getString("state") == "applied") { plan = null; file = null; "Imported. You can undo this import below." }
+                                else when (receipt.getString("reason")) {
+                                    "stale_preview" -> { plan = null; "Settings or the dictionary changed since this preview. Choose the file again. Nothing was changed." }
+                                    "conflict" -> "Choose which version to keep for each difference first."
+                                    else -> "Could not save the import. Nothing was changed."
+                                }
+                            } }, Modifier.weight(1f), enabled = !busy && current.conflicts.all { it.id in keepLocal }, tag = "backup-apply")
+                            WButton("Cancel", { plan = null; file = null }, Modifier.weight(1f), kind = ButtonKind.Secondary, enabled = !busy)
                         }
-                    } }, enabled = !busy && current.conflicts.all { it.id in keepLocal }, modifier = Modifier.testTag("backup-apply")) { Text("Apply") }
-                    TextButton(onClick = { plan = null; file = null }, enabled = !busy) { Text("Cancel") }
+                    }
                 }
             }
         }
         undo?.let { (snapshot, importId, revision) ->
-            com.metrix.writer.ui.settings.SettingsSection("Undo") {
-                Text("Put back the settings and dictionary from before the last import or restore. Available until you discard it or import again.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { run {
-                        val receipt = store.rollback(importId, snapshot, revision)
-                        if (receipt.getString("state") == "applied") "Undone. Your earlier settings and dictionary are back." else "Something changed after that import, so it can't be undone safely. Nothing was changed."
-                    } }, enabled = !busy, modifier = Modifier.testTag("backup-undo")) { Text("Undo last import") }
-                    TextButton(onClick = { run { store.discardUndo(); null } }, enabled = !busy) { Text("Discard") }
+            BackupGroup("Undo", "Available until you discard it or import again.") {
+                Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Put back the settings and dictionary from before the last import or restore.", style = W.type.body, color = c.text2)
+                    ButtonRow {
+                        WButton("Undo last import", { run {
+                            val receipt = store.rollback(importId, snapshot, revision)
+                            if (receipt.getString("state") == "applied") "Undone. Your earlier settings and dictionary are back." else "Something changed after that import, so it can't be undone safely. Nothing was changed."
+                        } }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = "undo", enabled = !busy, tag = "backup-undo")
+                        WButton("Discard", { run { store.discardUndo(); null } }, Modifier.weight(1f), kind = ButtonKind.Ghost, enabled = !busy)
+                    }
                 }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        message?.let { Text(it, modifier = Modifier.testTag("backup-message")) }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface3)
+        message?.let { Text(it, style = W.type.body, color = c.text, modifier = Modifier.padding(horizontal = 6.dp).testTag("backup-message")) }
     }
 }

@@ -58,48 +58,6 @@
     },
     {
       "selection": {
-        "provider": "openai",
-        "model": "gpt-4o-transcribe"
-      },
-      "input_languages": [
-        "en",
-        "he",
-        "mixed"
-      ],
-      "translation_targets": [],
-      "execution_location": "cloud",
-      "language_control": "Single language hint; mixed speech uses automatic detection and a preservation prompt."
-    },
-    {
-      "selection": {
-        "provider": "openai",
-        "model": "gpt-4o-mini-transcribe"
-      },
-      "input_languages": [
-        "en",
-        "he",
-        "mixed"
-      ],
-      "translation_targets": [],
-      "execution_location": "cloud",
-      "language_control": "Single language hint; mixed speech uses automatic detection and a preservation prompt."
-    },
-    {
-      "selection": {
-        "provider": "openai",
-        "model": "whisper-1"
-      },
-      "input_languages": [
-        "en",
-        "he",
-        "mixed"
-      ],
-      "translation_targets": [],
-      "execution_location": "cloud",
-      "language_control": "Single language hint; mixed speech uses automatic detection and a preservation prompt."
-    },
-    {
-      "selection": {
         "provider": "gemini",
         "model": "gemini-3.8-flash"
       },
@@ -111,6 +69,20 @@
       "translation_targets": [],
       "execution_location": "cloud",
       "language_control": "Transcription and language preservation instructions; accuracy requires audio evaluation."
+    },
+    {
+      "selection": {
+        "provider": "gemini",
+        "model": "gemini-3.5-transcribe"
+      },
+      "input_languages": [
+        "en",
+        "he",
+        "mixed"
+      ],
+      "translation_targets": [],
+      "execution_location": "cloud",
+      "language_control": "Language codes (he-IL, en-US, both for mixed speech) and vocabulary in the speech config; automatic code-switching. Up to one hour of audio per request."
     },
     {
       "selection": {

@@ -85,10 +85,10 @@
       "id": "CVE-2026-145314",
       "purl": "pkg:generic/FFmpeg/FFmpeg@8.0.3",
       "platform": "windows",
-      "modified": "2026-12-08T15:07:39.916644237Z",
+      "modified": "2026-12-09T19:05:15.904377105Z",
       "expires": "2026-12-26",
-      "reason": "Heap out-of-bounds write in the MPEG-1/2 video decoder (libavcodec/mpeg12dec.c). Writer's FFmpeg enables only audio decoders (aac, alac, flac, mp3, opus, vorbis and six PCM formats). The exact shipped 0.41.5 ffmpeg.exe, run on Windows with -decoders, lists only those 12 audio decoders; no MPEG-1/2 video decoder is compiled in (the mpeg1video/mpeg2video strings are the always-linked codec descriptor table). Upgrade to 8.0.4 or later with the next runtime rebuild. See docs/security/windows-0415-dependencies.md.",
-      "reviewer": "Claude \u2014 advisory, Windows target graph and exact 0.41.5 payload review, 2026-12-09",
+      "reason": "Heap out-of-bounds write in the MPEG-1/2 video decoder (libavcodec/mpeg12dec.c). Writer's FFmpeg enables only audio decoders (aac, alac, flac, mp3, opus, vorbis and six PCM formats). The exact shipped 0.41.5 ffmpeg.exe, run on Windows with -decoders, lists only those 12 audio decoders; no MPEG-1/2 video decoder is compiled in (the mpeg1video/mpeg2video strings are the always-linked codec descriptor table). OSV re-dated the record on 2026-12-09T19:05Z; it still describes the same mpeg12dec.c flaw, fixed in 6.1.7, 7.1.6, 8.0.4, 8.1.4, 9.0.3 and 9.1. 0.41.6 ships the same ffmpeg.exe bytes (33a58008\u2026), whose build config has the MPEG-1/2 video decoders disabled. Expiry unchanged. Upgrade to 8.0.4 or later with the next runtime rebuild. See docs/security/windows-0415-dependencies.md and windows-0416-dependencies.md.",
+      "reviewer": "Claude \u2014 advisory re-check of the unchanged FFmpeg bytes for 0.41.6, 2026-12-10",
       "disposition": "not-reachable"
     },
     {

@@ -1661,3 +1661,61 @@ async fn legacy_listener_without_private_handshake_fails_closed() {
     assert!(setup.runtime.loaded().is_none());
     setup.runtime.select(None).unwrap();
 }
+
+/// OpenAI retires whisper-1, the GPT-4o speech models and GPT-4.1 mini. A
+/// saved choice of one moves to its replacement instead of failing the catalog
+/// check, which would reset every saved setting to the defaults.
+#[tokio::test]
+async fn saved_settings_naming_a_retired_model_move_to_its_replacement() {
+    for (speech, cleanup) in [
+        ("whisper-1", "gpt-4.1-mini"),
+        ("gpt-4o-transcribe", "gpt-4.1-mini"),
+        ("gpt-4o-mini-transcribe", "gpt-5.6-luna"),
+    ] {
+        let f = Fixture::new();
+        std::fs::create_dir_all(&f.layout.state_dir).unwrap();
+        let saved = serde_json::json!({ "api_version": "1", "data": { "ui_language": "he", "transcription": {
+            "selection": { "provider": "openai", "model": speech }, "input_language": "mixed",
+            "output_language": { "mode": "preserve" }, "vocabulary": { "hints": [], "corrections": [], "snippets": [] },
+            "cleanup": { "mode": "enabled", "selection": { "provider": "openai", "model": cleanup } } } } });
+        std::fs::write(
+            f.layout.state_dir.join("settings.json"),
+            serde_json::to_vec(&saved).unwrap(),
+        )
+        .unwrap();
+        let setup = f.open(
+            "http://127.0.0.1:9",
+            Arc::new(Credentials::new(&f.layout.state_dir)),
+        );
+        assert!(!setup.first_run(), "{speech}: saved settings were dropped");
+        let settings = setup.settings();
+        assert_eq!(settings.transcription.selection.model, "gpt-transcribe");
+        assert!(matches!(
+            settings.ui_language,
+            crate::transcription::TextLanguage::He
+        ));
+        assert!(matches!(
+            settings.transcription.input_language,
+            InputLanguage::Mixed
+        ));
+        let crate::transcription::CleanupPolicy::Enabled { selection } =
+            &settings.transcription.cleanup
+        else {
+            panic!("{speech}: cleanup was turned off");
+        };
+        let expected = if cleanup == "gpt-4.1-mini" {
+            "gpt-6-luna"
+        } else {
+            cleanup
+        };
+        assert_eq!(selection.model, expected);
+        // The setup view no longer offers the retired speech models.
+        let openai = setup
+            .view(&|_| false)
+            .cloud
+            .into_iter()
+            .find(|c| matches!(c.provider, ProviderId::Openai))
+            .unwrap();
+        assert_eq!(openai.models, vec!["gpt-transcribe"]);
+    }
+}

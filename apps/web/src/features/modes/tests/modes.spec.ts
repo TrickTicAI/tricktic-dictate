@@ -4,15 +4,15 @@ import type { ModeProfile, ModeSettings, ProcessRequest, ProcessingAttempt } fro
 function settings(): ModeSettings {
   return { revision: 1, active: 'regular', profiles: [
     { id: 'regular', name: 'Regular', revision: 1, kind: 'regular', instructions: '', text_model: null, context: { application: false, selected_text: false, clipboard: false } },
-    { id: 'super', name: 'Super', revision: 1, kind: 'super', instructions: 'Format paragraphs', text_model: { provider: 'openai', model: 'gpt-4.1-mini' }, context: { application: false, selected_text: false, clipboard: false } },
-    { id: 'command', name: 'Command', revision: 1, kind: 'command', instructions: 'Apply instruction to selected text', text_model: { provider: 'openai', model: 'gpt-4.1-mini' }, context: { application: false, selected_text: true, clipboard: false } },
+    { id: 'super', name: 'Super', revision: 1, kind: 'super', instructions: 'Format paragraphs', text_model: { provider: 'openai', model: 'gpt-6-luna' }, context: { application: false, selected_text: false, clipboard: false } },
+    { id: 'command', name: 'Command', revision: 1, kind: 'command', instructions: 'Apply instruction to selected text', text_model: { provider: 'openai', model: 'gpt-6-luna' }, context: { application: false, selected_text: true, clipboard: false } },
   ] };
 }
 async function routes(page: Page, drop = false, extra: object[] = []) {
   const state = { settings: settings(), requests: [] as ProcessRequest[], attempts: [] as ProcessingAttempt[], saves: 0, custom: [] as { provider: string; model: string; fast: string; balanced: string; only_hosts: string[]; ignore_hosts: string[] }[], customSaves: 0, hostReads: [] as string[], previews: [] as { job: string; instructions: string }[] };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/v1/modes/providers') return route.fulfill({ json: { api_version: '1', data: [...['gpt-4.1-mini', 'gpt-5.6-luna'].map(model => ({ selection: { provider: 'openai', model }, configured: true, execution_location: 'cloud' })), ...extra, ...state.custom.map(({ provider, model, fast, balanced }) => ({ selection: { provider, model }, configured: provider === 'openai', execution_location: 'cloud', custom: { fast, balanced } }))] } });
+    if (path === '/api/v1/modes/providers') return route.fulfill({ json: { api_version: '1', data: [...['gpt-6-luna', 'gpt-5.6-luna'].map(model => ({ selection: { provider: 'openai', model }, configured: true, execution_location: 'cloud' })), ...extra, ...state.custom.map(({ provider, model, fast, balanced }) => ({ selection: { provider, model }, configured: provider === 'openai', execution_location: 'cloud', custom: { fast, balanced } }))] } });
     if (path === '/api/v1/modes/custom-models/hosts') {
       expect(route.request().method()).toBe('POST');
       state.hostReads.push(route.request().postDataJSON().data.model);
@@ -325,7 +325,7 @@ test('a mode takes a fallback model and its own wait, and only cloud models are 
   // Nothing is waiting for a fallback until one is chosen.
   await expect(panel.getByLabel('Wait before the fallback')).toHaveCount(0);
   const fallback = panel.getByLabel('Fallback model');
-  await expect(fallback.locator('option')).toHaveText(['No fallback', 'gpt-4.1-mini · cloud', 'gpt-5.6-luna · cloud']);
+  await expect(fallback.locator('option')).toHaveText(['No fallback', 'gpt-6-luna · cloud', 'gpt-5.6-luna · cloud']);
   await fallback.selectOption('openai/gpt-5.6-luna');
   await expect(panel).toContainText('It starts immediately if the text model fails');
   await expect(panel).toContainText('Only then are both requests charged.');

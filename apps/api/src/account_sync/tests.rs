@@ -604,6 +604,66 @@ async fn import_keeps_unusable_values_aside_and_round_trips_them() {
         .any(|r| r["data"]["value"]["model"] == "whisper-small"));
 }
 
+/// A file or another device may still name a model this desktop retired; it
+/// arrives as the replacement instead of being refused as unknown.
+#[tokio::test]
+async fn imported_retired_models_arrive_as_their_replacement() {
+    let mut settings = hebrew_settings();
+    settings.transcription.selection = ModelSelection {
+        provider: ProviderId::Openai,
+        model: "whisper-1".into(),
+    };
+    settings.transcription.cleanup = crate::transcription::CleanupPolicy::Enabled {
+        selection: ModelSelection {
+            provider: ProviderId::Openai,
+            model: "gpt-4.1-mini".into(),
+        },
+    };
+    let a = open(device(settings, &[]), Caps::default()).await;
+    let file = a.service.export().await.unwrap();
+    let exported: Value = serde_json::from_slice(&file).unwrap();
+    assert!(exported["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["data"]["value"]["model"] == "whisper-1"));
+    let b = open(
+        device(default_settings(), &[]),
+        Caps {
+            keys: vec!["openai"],
+            installed: vec![],
+        },
+    )
+    .await;
+    let preview = b
+        .service
+        .preview_file(&file, all(), Mode::Merge)
+        .await
+        .unwrap();
+    applied(
+        &b.service
+            .apply(preview.import_id, &BTreeMap::new())
+            .await
+            .unwrap()
+            .0,
+    );
+    let local = b.stores.get();
+    assert!(matches!(
+        local.settings.transcription.selection.provider,
+        ProviderId::Openai
+    ));
+    assert_eq!(
+        local.settings.transcription.selection.model,
+        "gpt-transcribe"
+    );
+    let crate::transcription::CleanupPolicy::Enabled { selection } =
+        &local.settings.transcription.cleanup
+    else {
+        panic!("cleanup was not imported");
+    };
+    assert_eq!(selection.model, "gpt-6-luna");
+}
+
 #[tokio::test]
 async fn stale_previews_conflicts_and_failed_writes_change_nothing() {
     let a = open(device(default_settings(), &["shared"]), Caps::default()).await;

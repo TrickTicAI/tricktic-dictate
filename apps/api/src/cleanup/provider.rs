@@ -13,10 +13,11 @@ const RESPONSE_LIMIT: usize = 1_000_000;
 /// A warm-up that has not answered by then is abandoned; the real request opens its own.
 const WARM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// OpenRouter slugs Writer offers. Each is publisher-qualified because OpenRouter
-/// routes one model to several hosts; Luna and Grok 4.3 are also reachable
+/// routes one model to several hosts; the Lunas and Grok 4.3 are also reachable
 /// directly, so these rows let the routed and direct paths be compared.
 pub(super) const OPENROUTER_MODELS: &[&str] = &[
     "anthropic/claude-haiku-4.5",
+    "openai/gpt-6-luna",
     "openai/gpt-5.6-luna",
     "x-ai/grok-4.3",
     "mistralai/mistral-medium-3-5",
@@ -37,9 +38,12 @@ pub(super) fn discovery() -> Vec<Choice> {
 }
 pub(super) fn discovery_with(added: &CustomModels) -> Vec<Choice> {
     let direct = [
-        (ProviderId::Openai, "gpt-4.1-mini"),
+        (ProviderId::Openai, "gpt-6-luna"),
+        (ProviderId::Openai, "gpt-6.1-terra"),
         (ProviderId::Openai, "gpt-5.6-luna"),
+        (ProviderId::Gemini, "gemini-4-hydrogen"),
         (ProviderId::Gemini, "gemini-3.8-flash"),
+        (ProviderId::Grok, "grok-4.7"),
         (ProviderId::Grok, "grok-4.6"),
         (ProviderId::Grok, "grok-4.3"),
     ];
@@ -74,9 +78,11 @@ pub(super) fn discovery_with(added: &CustomModels) -> Vec<Choice> {
 pub(super) fn builtin(selection: &ModelSelection) -> bool {
     matches!(
         (&selection.provider, selection.model.as_str()),
-        (ProviderId::Openai, "gpt-4.1-mini" | "gpt-5.6-luna")
-            | (ProviderId::Gemini, "gemini-3.8-flash")
-            | (ProviderId::Grok, "grok-4.6" | "grok-4.3")
+        (
+            ProviderId::Openai,
+            "gpt-6-luna" | "gpt-6.1-terra" | "gpt-5.6-luna"
+        ) | (ProviderId::Gemini, "gemini-4-hydrogen" | "gemini-3.8-flash")
+            | (ProviderId::Grok, "grok-4.7" | "grok-4.6" | "grok-4.3")
     ) || matches!(selection.provider, ProviderId::Openrouter)
         && OPENROUTER_MODELS.contains(&selection.model.as_str())
 }
@@ -716,15 +722,20 @@ fn unfence(content: &str) -> &str {
         .unwrap_or(content)
 }
 /// What a speed sends. A model the user added says so itself; the listed ones
-/// were measured: Luna, Grok 4.3 and the OpenRouter models turn reasoning off
-/// for Fast, Grok 4.6 cannot so stays at low, and GPT-4.1 mini has no reasoning.
+/// were measured: the Lunas, Terra, Grok 4.3 and the OpenRouter models turn
+/// reasoning off for Fast. Grok 4.6 and 4.7 and Gemini 4 Hydrogen cannot (their
+/// lowest documented effort is low), so Fast stays at low.
 fn reasoning(selection: &ModelSelection, fast: bool, added: Option<&CustomModel>) -> Reasoning {
     if let Some(added) = added {
         return if fast { added.fast } else { added.balanced };
     }
     match (&selection.provider, selection.model.as_str(), fast) {
-        (ProviderId::Openai, "gpt-5.6-luna", false) => Reasoning::Medium,
-        (ProviderId::Openai, "gpt-5.6-luna", true) => Reasoning::Off,
+        (ProviderId::Openai, "gpt-6-luna" | "gpt-6.1-terra" | "gpt-5.6-luna", false) => {
+            Reasoning::Medium
+        }
+        (ProviderId::Openai, "gpt-6-luna" | "gpt-6.1-terra" | "gpt-5.6-luna", true) => {
+            Reasoning::Off
+        }
         (ProviderId::Openai, _, _) => Reasoning::ProviderDefault,
         (_, _, false) => Reasoning::Medium,
         (ProviderId::Grok, "grok-4.3", true) | (ProviderId::Openrouter, _, true) => Reasoning::Off,
@@ -776,7 +787,7 @@ mod cooldown_tests {
         let mut provider = CloudText::fixture("http://127.0.0.1:1".into());
         let selection = ModelSelection {
             provider: ProviderId::Openai,
-            model: "gpt-4.1-mini".into(),
+            model: "gpt-6-luna".into(),
         };
         let old_key = provider.cooldown_key(&selection).unwrap();
         provider.cool_down(&old_key, 60);

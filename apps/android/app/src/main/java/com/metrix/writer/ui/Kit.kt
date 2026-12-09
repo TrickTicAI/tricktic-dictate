@@ -18,6 +18,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import com.metrix.writer.ui.design.*
+import com.metrix.writer.ui.design.Tone as DTone
+import com.metrix.writer.ui.design.Chip as DChip
 
 /*
  * The renewal kit (MW-ANDROID-02 "Visual system"). One primary button per surface, tonal for
@@ -44,37 +50,36 @@ private fun Color.luminance() = .2126f * red + .7152f * green + .0722f * blue
 
 @Composable fun Status.textColor(): Color = colors().content
 
+private fun Status.tone() = when (this) { Status.Neutral -> DTone.Neutral; Status.Ok -> DTone.Ok; Status.Warn -> DTone.Warn; Status.Err -> DTone.Bad }
+
 /** A small status label: "Inserted", "Not inserted", "Check the field". */
-@Composable fun StatusPill(text: String, status: Status, modifier: Modifier = Modifier) {
-    val c = status.colors()
-    Surface(shape = RoundedCornerShape(50), color = c.container, contentColor = c.content, modifier = modifier) {
-        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 2)
-    }
-}
+@Composable fun StatusPill(text: String, status: Status, modifier: Modifier = Modifier) { DChip(text, status.tone(), modifier, dot = true) }
 
 /**
  * A contextual notice: what happened, what it means, and the actions for it. Retry and recovery
  * actions live only here, next to what failed, never as a page-wide button stack.
  */
 @Composable fun Notice(title: String, body: String?, status: Status, modifier: Modifier = Modifier, actions: (@Composable FlowRowScope.() -> Unit)? = null) {
-    val c = status.colors()
-    Surface(shape = MaterialTheme.shapes.medium, color = c.container, modifier = modifier.fillMaxWidth().semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite }) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = c.content, modifier = Modifier.semantics { heading() })
-            body?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
-            actions?.let { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = it) }
+    val tone = status.tone()
+    val c = W.colors
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.card)).background(tone.soft())
+        .border(1.dp, tone.content().copy(alpha = .25f), RoundedCornerShape(Corner.card))
+        .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LineIcon(when (status) { Status.Ok -> "okCircle"; Status.Warn -> "alertTri"; Status.Err -> "xCircle"; else -> "info" }, size = 20.dp, tint = tone.content())
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = W.type.bodyStrong, color = c.text, modifier = Modifier.semantics { heading() })
         }
+        body?.let { Text(it, style = W.type.small, color = c.text2) }
+        actions?.let { FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = it) }
     }
 }
 
-/** A wrapping, single-select chip group with one group label, so names never clip at 150 % text. */
+/** A single-select group: a capsule segmented control, or a dropdown when the options do not fit on one line. */
 @Composable fun <T> ChoiceChips(label: String, options: List<T>, selected: T?, name: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, tag: (T) -> String? = { null }) {
-    FlowRow(modifier.semantics { contentDescription = label; isTraversalGroup = true }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { option ->
-            FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(name(option), maxLines = 2) },
-                modifier = Modifier.heightIn(min = 48.dp).then(tag(option)?.let { Modifier.testTag(it) } ?: Modifier))
-        }
-    }
+    val current = selected ?: options.firstOrNull() ?: return
+    Segmented(label, options, current, name, onSelect, modifier, tag)
 }
 
 /** Spoken text: its direction comes from its content, independently of the layout direction. */

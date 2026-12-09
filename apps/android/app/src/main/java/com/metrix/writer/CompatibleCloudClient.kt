@@ -132,7 +132,8 @@ class CompatibleCloudClient(private val provider: String, private val apiKey: St
             body.put("provider", JSONObject().put("sort", "latency").put("require_parameters", true))
             if (effort != null) body.put("reasoning", JSONObject().put("effort", effort))
         } else {
-            body.put("temperature", 0)
+            // OpenAI's reasoning models refuse temperature 0 unless reasoning is off (measured 2026-12-09).
+            if (provider != "openai") body.put("temperature", 0)
             if (effort != null) body.put("reasoning_effort", effort)
         }
         val result = json("$prefix/chat/completions", body)

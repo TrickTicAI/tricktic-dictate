@@ -19,8 +19,25 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import com.metrix.writer.*
 import com.metrix.writer.ui.*
+import com.metrix.writer.ui.design.ButtonKind
+import com.metrix.writer.ui.design.ButtonRow
+import com.metrix.writer.ui.design.Corner
+import com.metrix.writer.ui.design.Footnote
+import com.metrix.writer.ui.design.GroupTitle
+import com.metrix.writer.ui.design.LineIcon
+import com.metrix.writer.ui.design.LinkRow
+import com.metrix.writer.ui.design.Panel
+import com.metrix.writer.ui.design.Rows
+import com.metrix.writer.ui.design.W
+import com.metrix.writer.ui.design.WButton
 
 /**
  * Storage and content-free diagnostics. The timing report is the allowlisted latency export:
@@ -38,29 +55,28 @@ import com.metrix.writer.ui.*
         }
     }
     Page {
-        SettingsGroup("Your data", footer = "Phone models work offline. Cloud dictation sends audio to your chosen provider; polishing sends transcript text. Uninstalling $PRODUCT_NAME or clearing app data removes local recordings and keys.") {
-            InfoRow("Saved on this phone", "${state.records.size} dictation${if (state.records.size == 1) "" else "s"} in private app storage. Export or delete single dictations from History; deleting also changes Statistics.")
+        SettingsGroup("Your data", footer = "Phone models work offline; cloud engines receive audio or text. Uninstalling removes local recordings and keys.") {
+            InfoRow("Saved on this phone", "${state.records.size} dictation${if (state.records.size == 1) "" else "s"}")
             ActionRow("Delete all audio and transcripts…", { eraseAll = true }, danger = true,
                 enabled = !state.actionBusy && !state.processing && state.capture == "idle" && state.records.isNotEmpty())
         }
-        SettingsGroup("Diagnostics", footer = "The report contains stage timings, engine ids, warm or cold starts and outcome codes. It never contains audio, transcripts, keys or the contents of other apps' fields.") {
-            ActionRow("Export timing report", { saveReport.launch("$PRODUCT_NAME timing report.json") }, value = "Save a content-free JSON file to share when something is slow",
+        SettingsGroup("Diagnostics", footer = "Never contains audio, transcripts, keys or other apps' text.") {
+            ActionRow("Export timing report", { saveReport.launch("$PRODUCT_NAME timing report.json") }, value = "Stage timings and outcome codes, as JSON",
                 enabled = !state.actionBusy, tag = "export-timing")
             val latest = state.records.maxByOrNull { it.created }?.view
             InfoRow("Latest dictation", latest?.timingsMs?.takeIf { it.isNotEmpty() }?.let { timings ->
                 timingOrder.filter { it in timings }.joinToString(" · ") { "${timingNames[it]} ${formatStage(timings.getValue(it))}" } +
                     (if (latest.warm != "unknown") " · ${latest.warm} start" else "")
-            } ?: "No measured timings yet", tag = "latest-timing")
+            } ?: "No timings yet", tag = "latest-timing")
         }
         SettingsGroup("Advanced") {
-            NavRow("Legacy server connection", "Recover requests from earlier $PRODUCT_NAME versions", { navigate("Settings/${SettingsRoutes.LEGACY}") })
+            NavRow("Legacy server connection", "Earlier versions", { navigate("Settings/${SettingsRoutes.LEGACY}") })
         }
     }
     if (eraseAll) ProtectedAlertDialog(onDismissRequest = { eraseAll = false }, title = { Text("Delete all audio and transcripts?") },
         text = { Text("Every saved dictation on this phone is deleted, including its audio, transcripts, polished text and $PRODUCT_NAME’s cached shares. This cannot be undone. Phone models, your dictionary, settings and saved keys are kept. A dictation that is still recording or waiting for a result is kept and reported. Recipient copies, files exported elsewhere, cloud provider retention and OS backups are outside this deletion. Already-open shares may remain readable. This is not secure storage erasure.") },
-        confirmButton = { TextButton(onClick = { eraseAll = false; vm.deleteAllDictations() },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete everything") } },
-        dismissButton = { TextButton(onClick = { eraseAll = false }) { Text("Cancel") } })
+        confirmButton = { WButton("Delete everything", { eraseAll = false; vm.deleteAllDictations() }, kind = ButtonKind.Danger) },
+        dismissButton = { WButton("Cancel", { eraseAll = false }, kind = ButtonKind.Ghost) })
 }
 
 /** The latency export's stage names in reading order, with the words this page uses for them. */
@@ -72,19 +88,32 @@ private fun formatStage(ms: Long) = if (ms < 1000) "$ms ms" else if (ms < 60000)
 
 /** Version, updates (dev build), legal links and licenses. */
 @Composable internal fun AboutPage(vm: WriterViewModel, state: WriterState, navigate: (String) -> Unit) {
+    val c = W.colors
     Page {
-        SettingsGroup(PRODUCT_NAME) {
-            GroupBlock {
-                WriterIcon("wave", Modifier.size(40.dp), MaterialTheme.colorScheme.primary)
-                Text("Your voice. Your words.", style = MaterialTheme.typography.titleMedium)
-                Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium)
-                Distribution.InstallationNote()
+        Column(rememberSearchReveal(PRODUCT_NAME, RoundedCornerShape(Corner.panel))) {
+            Panel {
+                Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(Corner.card)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                        LineIcon("wave", size = 28.dp, tint = c.accentText)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(PRODUCT_NAME, style = W.type.heading, color = c.text)
+                        Text("Your voice. Your words.", style = W.type.small, color = c.text3)
+                    }
+                }
+                Distribution.VersionRows(vm, state)
             }
         }
-        Distribution.UpdatesSection(vm, state)
-        SettingsGroup("Legal", footer = "Phone inference uses whisper.cpp (MIT). Open-source licenses lists every bundled component and phone model license.") {
-            GroupBlock { LegalLinkRow(vm::notify) }
-            NavRow("Open-source licenses", "Bundled components and phone models", { navigate("Settings/${SettingsRoutes.LICENSES}") }, tag = "licenses-link")
+        Column(rememberSearchReveal("Legal", RoundedCornerShape(Corner.panel)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupTitle("Legal")
+            Panel {
+                Rows {
+                    LegalLinkRows(vm::notify)
+                    LinkRow("Open-source licenses", null, { navigate("Settings/${SettingsRoutes.LICENSES}") }, icon = "book", tag = "licenses-link")
+                }
+            }
+            Footnote("Phone inference uses whisper.cpp (MIT).")
         }
     }
 }
@@ -95,14 +124,14 @@ private fun formatStage(ms: Long) = if (ms < 1000) "$ms ms" else if (ms < 60000)
     var endpoint by rememberSaveable { mutableStateOf(client.endpoint()) }
     var token by remember { mutableStateOf("") }
     Page {
-        PageIntro("Use the original server connection to resume recordings created by earlier $PRODUCT_NAME versions. New dictation uses your chosen cloud provider or a phone model.")
-        SettingsGroup("Recover an older server request", footer = "Those recordings keep their saved model and endpoint.") {
-            GroupBlock {
-                OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS endpoint") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(token, { token = it }, label = { Text("Device credential") }, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-                Button(onClick = { val candidate = token; token = ""; vm.action { client.check(endpoint, candidate); vm.notify("Legacy server connection checked.") } }) { Text("Check connection") }
-            }
+        SettingsSection("Recover an older server request", "Only for recordings from earlier $PRODUCT_NAME versions; they keep their saved model and endpoint.") {
+            OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS endpoint") }, shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(),
+                textStyle = W.type.body, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(token, { token = it }, label = { Text("Device credential") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(),
+                textStyle = W.type.body, singleLine = true, modifier = Modifier.fillMaxWidth())
+            WButton("Check connection", { val candidate = token; token = ""; vm.action { client.check(endpoint, candidate); vm.notify("Legacy server connection checked.") } },
+                Modifier.fillMaxWidth())
         }
     }
 }
@@ -122,12 +151,19 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
     val (microphone, engine, dictated) = setupSteps(context, state.records.size)
     var step by rememberSaveable { mutableIntStateOf(if (!microphone) 0 else if (!engine) 1 else 2) }
     val titles = listOf("Allow what you want to use", "Choose where speech runs", "Try a test dictation")
+    val c = W.colors
     Page {
-        PageIntro("Step ${step + 1} of 3 · ${titles[step]}")
-        SettingsGroup("Steps") {
-            listOf(microphone, engine, dictated).forEachIndexed { index, done ->
-                NavRow("${index + 1}. ${titles[index]}", if (done) "Done" else if (index == step) "In progress" else "Not done yet", { step = index },
-                    icon = if (done) "check" else null, tone = if (done) Tone.Ok else if (index == step) Tone.Neutral else Tone.Attention, tag = "setup-step-$index")
+        Panel {
+            Rows {
+                listOf(microphone, engine, dictated).forEachIndexed { index, done ->
+                    val current = index == step
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { step = index }.testTag("setup-step-$index").padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { NumberedStep(index + 1, titles[index], done = done, current = current && !done) }
+                        Spacer(Modifier.width(8.dp))
+                        StatusChip(if (done) "Done" else if (current) "In progress" else "Not done yet", if (done) Tone.Ok else if (current) Tone.Neutral else Tone.Attention)
+                    }
+                }
             }
         }
         when (step) {
@@ -135,14 +171,13 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
             1 -> SetupEngine(vm, state, navigate)
             else -> SetupTest(vm, state)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (step > 0) OutlinedButton(onClick = { step-- }, modifier = Modifier.heightIn(min = 48.dp).testTag("setup-back")) { Text("Back") }
-            Spacer(Modifier.weight(1f))
-            if (step < 2) Button(onClick = { step++ }, modifier = Modifier.heightIn(min = 48.dp).testTag("setup-next")) { Text("Next") }
-            else Button(onClick = { navigate("Home") }, modifier = Modifier.heightIn(min = 48.dp).testTag("setup-done")) { Text("Done") }
+        ButtonRow {
+            if (step > 0) WButton("Back", { step-- }, Modifier.weight(1f), kind = ButtonKind.Secondary, tag = "setup-back")
+            if (step < 2) WButton("Next", { step++ }, Modifier.weight(1f), tag = "setup-next")
+            else WButton("Done", { navigate("Home") }, Modifier.weight(1f), tag = "setup-done")
         }
-        PageIntro("The floating control appears beside supported text fields after overlay and accessibility access are enabled. You can keep using your usual keyboard.")
-        LegalLinkRow(vm::notify)
+        Footnote("The floating control appears beside text fields once overlay and insertion are on. Keep using your usual keyboard.")
+        Panel { LegalLinkRow(vm::notify) }
     }
 }
 
@@ -158,7 +193,7 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
         val job = scope.launch { while (isActive) { grants = PermissionStatus.read(context); choice = consent.choice; delay(300) } }
         onPauseOrDispose { job.cancel() }
     }
-    PermissionRows(grants, choice, { grant.launch(it) }, { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { review { choice = consent.choice } }
+    PermissionRows(grants, choice, { grant.launch(it) }, { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }, { review { choice = consent.choice } })
 }
 
 @Composable private fun SetupEngine(vm: WriterViewModel, state: WriterState, navigate: (String) -> Unit) {
@@ -166,16 +201,19 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
     val choice = DictationChoice(context)
     val models = remember { PhoneModels(context) }
     val installed = installedPhoneModels(models)
-    SettingsGroup("Where speech runs", choices = true, footer = "You can change this at any time in Settings → Speech engine. $PRODUCT_NAME never switches by itself.") {
-        RadioRow("On this phone · recommended to start", if (installed.isEmpty()) "Works offline, no key needed. Download a model first (about ${models.models().firstOrNull()?.optLong("bytes")?.div(1048576) ?: 0} MB)."
-            else "Works offline, no key needed. Audio stays on this phone.", choice.isPhone(), {
+    SettingsGroup("Where speech runs", choices = true, footer = "Change it any time in Speech engine. $PRODUCT_NAME never switches by itself.") {
+        RadioRow("On this phone · recommended to start", if (installed.isEmpty()) "Offline, no key. Download a model first (about ${models.models().firstOrNull()?.optLong("bytes")?.div(1048576) ?: 0} MB)."
+            else "Offline, no key. Audio stays on this phone.", choice.isPhone(), {
                 val model = choice.model().takeIf { it in installed } ?: installed.firstOrNull()
                 if (model != null) vm.usePhoneEngine(model) else navigate("Settings/${SettingsRoutes.MODELS}")
             }, tag = "setup-engine-phone")
-        RadioRow("Cloud", "Audio is sent to a provider with your own key. Charges may apply. Choose a provider on the next page.", !choice.isPhone(),
+        RadioRow("Cloud", "Audio goes to a provider with your own key. Charges may apply.", !choice.isPhone(),
             { navigate("Settings/${SettingsRoutes.ENGINE}") }, tag = "setup-engine-cloud")
     }
-    state.transfer?.let { SettingsGroup("Model transfer") { GroupBlock { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(it) } } }
+    state.transfer?.let { SettingsGroup("Model transfer") { GroupBlock {
+        LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.colors.accent, trackColor = W.colors.surface3)
+        Text(it, style = W.type.small, color = W.colors.text2)
+    } } }
     SettingsGroup {
         InfoRow("New dictations use", engineSummary(context), if (engineReady(context)) Tone.Ok else Tone.Attention)
     }
@@ -197,14 +235,12 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
         result?.busy == true -> stageWords(result.view!!.stage) + "…"
         else -> "Waiting for the result…"
     }
-    SettingsGroup("Test dictation", footer = "This proves the microphone and the speech engine inside $PRODUCT_NAME. Typing into other apps is checked separately with the floating button.") {
-        GroupBlock {
-            Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("setup-test-status"))
-            OutlinedTextField(practice, { practice = it }, label = { Text("Practice field") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("setup-practice"))
-            if (recording) Button(onClick = vm::finish, modifier = Modifier.heightIn(min = 48.dp).testTag("setup-test-stop")) { Text("Stop") }
-            else Button(onClick = { startedAt = System.currentTimeMillis(); practice = ""; vm.start() },
-                enabled = !state.processing && state.capture == "idle" && PermissionStatus.read(vm.context).microphone,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("setup-test-start")) { Text(if (startedAt == 0L) "Start test" else "Test again") }
-        }
+    SettingsSection("Test dictation", "Proves the microphone and speech engine. Typing into other apps is checked with the floating button.") {
+        Text(status, style = W.type.body, color = W.colors.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("setup-test-status"))
+        OutlinedTextField(practice, { practice = it }, label = { Text("Practice field") }, minLines = 3, shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(),
+            textStyle = W.type.body, modifier = Modifier.fillMaxWidth().testTag("setup-practice"))
+        if (recording) WButton("Stop", vm::finish, Modifier.fillMaxWidth(), kind = ButtonKind.Danger, icon = "stop", tag = "setup-test-stop")
+        else WButton(if (startedAt == 0L) "Start test" else "Test again", { startedAt = System.currentTimeMillis(); practice = ""; vm.start() }, Modifier.fillMaxWidth(),
+            kind = ButtonKind.Secondary, icon = "mic", enabled = !state.processing && state.capture == "idle" && PermissionStatus.read(vm.context).microphone, tag = "setup-test-start")
     }
 }

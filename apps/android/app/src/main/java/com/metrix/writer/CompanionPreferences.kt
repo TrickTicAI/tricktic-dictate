@@ -68,9 +68,9 @@ class CompanionPreferences(private val context: Context) {
         }
         return result
     }
-    fun cleanup(): String = prefs.getString("cleanup", "off")!!
+    fun cleanup(): String = CloudProviders.currentChoice(prefs.getString("cleanup", "off")!!)
     /** The last polishing model chosen, kept while polishing is off so turning it back on restores it. Phone-local. */
-    fun lastCleanup(): String? = prefs.getString("cleanup_last", null)
+    fun lastCleanup(): String? = prefs.getString("cleanup_last", null)?.let(CloudProviders::currentChoice)
     /** Super polishes like the computer; Light keeps the previous punctuation-only behaviour. Phone-local. */
     fun polishStyle(): String = prefs.getString("polish_style", "super")!!.takeIf { it == "super" || it == "light" } ?: "super"
     /** The effective polishing instructions: stored overrides, else the computer's Super default. */
@@ -108,7 +108,7 @@ class CompanionPreferences(private val context: Context) {
     fun delivery(): String = prefs.getString("delivery", "raw")!!
     /** Reasoning the selected polishing model is asked for; the default sends no reasoning parameter. */
     fun cleanupReasoning(): String = prefs.getString("cleanup_reasoning", "provider_default")!!
-    fun fallbackCleanup(): String = prefs.getString("cleanup_fallback", "off")!!
+    fun fallbackCleanup(): String = CloudProviders.currentChoice(prefs.getString("cleanup_fallback", "off")!!).takeIf { it != cleanup() } ?: "off"
     fun fallbackAfterMs(): Long = prefs.getLong("cleanup_fallback_after_ms", 1000L)
     fun polishTimeoutMs(): Long = maxOf(prefs.getLong("cleanup_timeout_ms", 3000L),
         if (fallbackCleanup() != "off") fallbackAfterMs() + 2000L else 0L)

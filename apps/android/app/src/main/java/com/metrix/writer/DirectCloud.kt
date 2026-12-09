@@ -19,7 +19,7 @@ class DirectCloud(private val context: Context, val provider: String = selectedP
     private val prefs = context.getSharedPreferences("direct-cloud", Context.MODE_PRIVATE)
     init { CloudProviders.get(provider) }
     private fun pref(name: String) = if (provider == "gemini") name else "$provider-$name"
-    fun model(): String = prefs.getString(pref("model"), CloudProviders.get(provider).speech.firstOrNull()?.id ?: "")!!
+    fun model(): String = CloudProviders.currentModel(provider, prefs.getString(pref("model"), CloudProviders.get(provider).speech.firstOrNull()?.id ?: "")!!)
     fun language(): String = prefs.getString("language", "he")!!
     fun configured() = prefs.contains(pref("credential"))
     private fun file(id: String) = AtomicFile(File(context.noBackupFilesDir, "$provider-${UUID.fromString(id)}.credential"))

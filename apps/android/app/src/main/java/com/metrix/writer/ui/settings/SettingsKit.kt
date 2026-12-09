@@ -22,10 +22,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.metrix.writer.ui.WriterIcon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import com.metrix.writer.ui.design.*
+import com.metrix.writer.ui.design.Tone as DTone
 import com.metrix.writer.ui.rememberSearchReveal
 
 /*
- * The settings kit (MW-SETTINGS-1). Every settings page is groups of rows:
+ * The settings kit (MW-SETTINGS-1), drawn with the MW-132 design kit (after the TrickTic CRM). Every settings page is groups of rows:
  * a small header, then one rounded container whose rows are separated by
  * hairlines. Rows never nest another container, so there is no card inside a
  * card. A row's second line is its live value, not a description.
@@ -34,126 +38,107 @@ import com.metrix.writer.ui.rememberSearchReveal
 /** How a status reads: neutral, fine, needs attention, or failed. */
 internal enum class Tone { Neutral, Ok, Attention, Error }
 
-@Composable internal fun Tone.color(): Color = when (this) {
-    Tone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
-    Tone.Ok -> MaterialTheme.colorScheme.primary
-    Tone.Attention -> MaterialTheme.colorScheme.tertiary
-    Tone.Error -> MaterialTheme.colorScheme.error
-}
+@Composable internal fun Tone.color(): Color = W.colors.let { c -> when (this) {
+    Tone.Neutral -> c.text2
+    Tone.Ok -> c.ok
+    Tone.Attention -> c.warn
+    Tone.Error -> c.bad
+} }
+
+private fun Tone.kit() = when (this) { Tone.Neutral -> DTone.Neutral; Tone.Ok -> DTone.Ok; Tone.Attention -> DTone.Warn; Tone.Error -> DTone.Bad }
+
+/** Values short enough to sit at the end of their row; longer ones read as the row's second line. */
+private fun short(value: String?) = value != null && value.length <= 26 && '\n' !in value
 
 /**
- * A header and one container; its rows are separated by hairlines. [title] also anchors search and is
- * a heading for screen readers. [choices] marks the rows as one radio group; the heading names it.
+ * A header and one paper panel; its rows are separated by inset hairlines. [title] also anchors search
+ * and is a heading for screen readers. [choices] marks the rows as one radio group; the heading names it.
  */
 @Composable internal fun SettingsGroup(title: String? = null, footer: String? = null, choices: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val shape = MaterialTheme.shapes.large
-    Column(if (title != null) rememberSearchReveal(title, shape) else Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        title?.let {
-            Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-        }
-        Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-            .then(if (choices) Modifier.selectableGroup() else Modifier),
-            verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
-        footer?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp))
-        }
+    val shape = RoundedCornerShape(Corner.panel)
+    Column(if (title != null) rememberSearchReveal(title, shape) else Modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        title?.let { GroupTitle(it) }
+        Panel(Modifier.then(if (choices) Modifier.selectableGroup() else Modifier), content = content)
+        footer?.let { Footnote(it) }
     }
 }
 
-/** Free content inside a group, on the row background. */
+/** Free content inside a group. */
 @Composable internal fun GroupBlock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    Column(modifier.fillMaxWidth().hairlineAbove().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
-@Composable private fun RowFrame(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).background(MaterialTheme.colorScheme.surfaceContainerLow)
-        .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
+/** Each row draws a hairline above itself; the panel's ring hides the first one. */
+@Composable internal fun Modifier.hairlineAbove(): Modifier {
+    val line = W.colors.line
+    return drawBehind { drawLine(line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }
 }
 
-@Composable private fun RowText(title: String, value: String?, tone: Tone, modifier: Modifier, maxLines: Int = 2) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        value?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = tone.color(), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** Opens another page. [value] is the live state; [tone] colours it when something needs attention. */
+/** Opens another page. [value] is the live state at the row's end; [tone] colours it when something needs attention. */
 @Composable internal fun NavRow(title: String, value: String?, onClick: () -> Unit, icon: String? = null, tone: Tone = Tone.Neutral,
                                 enabled: Boolean = true, tag: String? = null, trailing: (@Composable () -> Unit)? = null) {
-    RowFrame(rememberSearchReveal(title, MaterialTheme.shapes.medium).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
-        icon?.let { WriterIcon(it, tint = MaterialTheme.colorScheme.primary) }
-        RowText(title, value, tone, Modifier.weight(1f))
+    val inline = short(value)
+    SRow(title, rememberSearchReveal(title, MaterialTheme.shapes.medium).hairlineAbove().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        description = value?.takeIf { !inline && it.isNotEmpty() }, icon = icon?.let { crmIconName(it) },
+        titleColor = if (enabled) W.colors.text else W.colors.text3) {
         trailing?.invoke()
-        WriterIcon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) "back" else "next", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (inline && !value.isNullOrEmpty()) RowValue(value, tone.color(), Modifier.weight(1f, fill = false))
+        Chevron()
     }
 }
 
-/** A switch; the whole row toggles it. */
+/** A switch at the row's end; the whole row toggles it. [value] is shown under the title only when it says more than on/off. */
 @Composable internal fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true,
                                    description: String = title, tag: String? = null) {
-    RowFrame(rememberSearchReveal(title, MaterialTheme.shapes.medium).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+    SRow(title, rememberSearchReveal(title, MaterialTheme.shapes.medium).hairlineAbove().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .then(if (description != title) Modifier.semantics { contentDescription = description } else Modifier)
-        .then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
-        RowText(title, value, Tone.Neutral, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null, enabled = enabled)
+        .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        description = value?.takeIf { it.isNotEmpty() && it !in setOf("On", "Off") }, titleColor = if (enabled) W.colors.text else W.colors.text3) {
+        Toggle(checked, enabled)
     }
 }
 
-/** One choice of several; the whole row selects it. [trailing] may hold a small action. */
+/** One choice of several; the whole row selects it, the mark sits at the end. [trailing] may hold a small action. */
 @Composable internal fun RadioRow(title: String, value: String?, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true,
                                   tone: Tone = Tone.Neutral, tag: String? = null, trailing: (@Composable () -> Unit)? = null) {
-    RowFrame(rememberSearchReveal(title, MaterialTheme.shapes.medium).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
-        RadioButton(selected, onClick = null, enabled = enabled)
-        RowText(title, value, tone, Modifier.weight(1f), maxLines = 3)
+    val c = W.colors
+    SRow(title, rememberSearchReveal(title, MaterialTheme.shapes.medium).hairlineAbove().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        description = value?.takeIf { it.isNotEmpty() }, titleColor = when { !enabled -> c.text3; selected -> c.accentText; else -> c.text }) {
         trailing?.invoke()
+        Radio(selected, enabled)
     }
 }
 
 /** A command. [danger] colours it red; destructive commands still confirm in a dialog. */
 @Composable internal fun ActionRow(title: String, onClick: () -> Unit, value: String? = null, danger: Boolean = false, enabled: Boolean = true,
                                    tag: String? = null) {
-    RowFrame(rememberSearchReveal(title, MaterialTheme.shapes.medium).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val color = when { !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = .38f); danger -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.primary }
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = color)
-            value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-    }
+    val c = W.colors
+    SRow(title, rememberSearchReveal(title, MaterialTheme.shapes.medium).hairlineAbove().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .then(if (tag != null) Modifier.testTag(tag) else Modifier), description = value,
+        titleColor = when { !enabled -> c.text3; danger -> c.bad; else -> c.accentText })
 }
 
-/** A label and a value that cannot be changed here. */
+/** A label and a value that cannot be changed here: the value at the end when short, otherwise below. */
 @Composable internal fun InfoRow(title: String, value: String, tone: Tone = Tone.Neutral, tag: String? = null) {
-    RowFrame(rememberSearchReveal(title, MaterialTheme.shapes.medium).then(if (tag != null) Modifier.testTag(tag) else Modifier)) { RowText(title, value, tone, Modifier.weight(1f), maxLines = 6) }
-}
-
-@Composable internal fun StatusChip(label: String, tone: Tone) {
-    val color = tone.color()
-    Surface(shape = MaterialTheme.shapes.small, color = color.copy(alpha = .14f), contentColor = color) {
-        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+    val inline = short(value)
+    SRow(title, rememberSearchReveal(title, MaterialTheme.shapes.medium).hairlineAbove().then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        description = value.takeIf { !inline }) {
+        if (inline) RowValue(value, tone.color(), Modifier.weight(1f, fill = false))
     }
 }
 
-/** One or two sentences under the top bar saying what the page is for. */
-@Composable internal fun PageIntro(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
+@Composable internal fun StatusChip(label: String, tone: Tone) { Chip(label, tone.kit(), dot = true) }
 
-/** A free-form group for settings pages that are not rows (account, backup, updates); same look as [SettingsGroup]. */
+/** One sentence under the header saying what the page is for. */
+@Composable internal fun PageIntro(text: String) { Footnote(text) }
+
+/** A free-form group for settings pages that are not rows (account, backup, updates). */
 @Composable internal fun SettingsSection(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(rememberSearchReveal(title, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp))
-        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp)) }
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-        }
+    Column(rememberSearchReveal(title, RoundedCornerShape(Corner.panel)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        GroupTitle(title)
+        Panel(padding = PaddingValues(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+        subtitle?.let { Footnote(it) }
     }
 }

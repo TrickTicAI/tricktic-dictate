@@ -290,7 +290,27 @@ fn wav_header(length: u64) -> Result<Vec<u8>, ApiError> {
     wav[40..44].copy_from_slice(&size.to_le_bytes());
     Ok(wav)
 }
+/// Gemini's dedicated speech-to-text model.
+pub(super) const GEMINI_TRANSCRIBE: &str = "gemini-3.5-transcribe";
 pub(super) fn gemini_body(options: &TranscriptionOptions, audio: Value) -> Value {
+    if options.selection.model == GEMINI_TRANSCRIBE {
+        // The speech model takes the audio alone. Language hints and
+        // vocabulary go in its own config; it has no prompt or thinking, and
+        // its default verbatim mode keeps fillers, as the prompt above asks.
+        let languages: &[&str] = match options.input_language {
+            InputLanguage::En => &["en-US"],
+            InputLanguage::He => &["he-IL"],
+            InputLanguage::Mixed => &["he-IL", "en-US"],
+        };
+        let mut config = json!({ "languageCodes": languages });
+        if !options.vocabulary.hints.is_empty() {
+            config["customVocabulary"] = json!(options.vocabulary.hints);
+        }
+        return json!({
+            "contents": [{"role": "user", "parts": [audio]}],
+            "generationConfig": {"audioTranscriptionConfig": config}
+        });
+    }
     json!({
         "systemInstruction": {"parts": [{"text": preservation_prompt(options)}]},
         "contents": [{"role": "user", "parts": [{"text": "Transcribe the speech in this audio."}, audio]}],

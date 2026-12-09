@@ -40,7 +40,7 @@ function view(overrides: Partial<SetupView> = {}, worker: WorkerState = { state:
       model('ivrit-turbo', 'ivrit.ai Whisper large-v3-turbo', 1_624_555_275, ['he']),
     ],
     cloud: [
-      { provider: 'openai', models: ['gpt-transcribe', 'whisper-1'], credential: 'absent', check: null, verified: false, selected: false },
+      { provider: 'openai', models: ['gpt-transcribe'], credential: 'absent', check: null, verified: false, selected: false },
       { provider: 'gemini', models: ['gemini-3.8-flash'], credential: 'absent', check: null, verified: false, selected: false },
     ],
     ...overrides,

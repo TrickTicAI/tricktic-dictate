@@ -129,11 +129,15 @@ fn portable_model(selection: &ModelSelection) -> Option<Model> {
     };
     super::wire::safe_model_id(&model.model).then_some(model)
 }
+/// Another device may still name a model this one retired; it arrives as the
+/// replacement, as this device's own saved settings do.
 fn local_model(model: &Model) -> Option<ModelSelection> {
-    Some(ModelSelection {
+    let mut selection = ModelSelection {
         provider: from_text(&model.provider)?,
         model: model.model.clone(),
-    })
+    };
+    selection.migrate();
+    Some(selection)
 }
 
 /// This device's own value for a setting, before any shadow.

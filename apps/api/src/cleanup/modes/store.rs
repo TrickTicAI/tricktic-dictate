@@ -103,6 +103,30 @@ impl ModeService {
         // separately and remain immutable, as do edited/duplicated profiles.
         let mut migrated = false;
         for profile in &mut settings.profiles {
+            // A retired model moves to its replacement, keeping the rest of
+            // the mode. Captured attempts still name the model that ran.
+            let text = profile.text_model.as_mut().is_some_and(|m| m.migrate());
+            let fallback = profile.fallback_model.as_mut().is_some_and(|m| m.migrate());
+            if text || fallback {
+                // Both may now name the same model, which a mode cannot save;
+                // a backup that is the chosen model again adds nothing.
+                let same = |a: &crate::transcription::ModelSelection,
+                            b: &crate::transcription::ModelSelection| {
+                    serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+                };
+                if let (Some(primary), Some(backup)) =
+                    (&profile.text_model, &profile.fallback_model)
+                {
+                    if same(primary, backup) {
+                        profile.fallback_model = None;
+                    }
+                }
+                profile.revision = profile
+                    .revision
+                    .checked_add(1)
+                    .ok_or_else(|| processing::invalid("Mode revision exhausted."))?;
+                migrated = true;
+            }
             if profile.id == "super"
                 && profile.kind == ModeKind::Super
                 && profile.instructions == style::LEGACY_SUPER

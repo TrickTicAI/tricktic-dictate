@@ -146,6 +146,15 @@ def build(args):
     env = dict(os.environ)
     env.pop('WRITER_ANDROID_TEST_CA', None)
     env['WRITER_ANDROID_SIGNING_PROPERTIES'] = str(keys / 'signing.properties')
+    # Google sign-in reads Firebase's public identifiers at build time. Without them the
+    # installed app says sign-in is not set up, so a release must opt out explicitly.
+    if args.without_sign_in:
+        env.pop('WRITER_ANDROID_FIREBASE_CONFIG', None); env.pop('WRITER_ACCOUNT_SERVICE_URL', None)
+    else:
+        if not env.get('WRITER_ANDROID_FIREBASE_CONFIG') or not Path(env['WRITER_ANDROID_FIREBASE_CONFIG']).is_file():
+            raise ValueError('Set WRITER_ANDROID_FIREBASE_CONFIG to the private google-services.json, or pass --without-sign-in')
+        if not env.get('WRITER_ACCOUNT_SERVICE_URL', '').startswith('https://'):
+            raise ValueError('Set WRITER_ACCOUNT_SERVICE_URL to the https account service, or pass --without-sign-in')
     command = [str(ROOT / 'gradlew'), '--no-daemon', '--offline', ':app:assembleDevRelease', ':app:lintDevRelease']
     if args.version_code:
         command += [f'-PwriterVersionCode={args.version_code}']
@@ -155,6 +164,8 @@ def build(args):
         command += ['-PwriterReleaseTest=true', '-PwriterTestRunner=com.metrix.writer.UpgradeRunner', ':app:assembleDevReleaseAndroidTest']
     with (output / 'build.log').open('w') as log:
         subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    if not args.without_sign_in and 'sign-in stays not set up' in (output / 'build.log').read_text(errors='replace'):
+        raise ValueError(f'The Firebase configuration has no Android app for {DEV_PACKAGE}; sign-in would not be set up')
     if source != run(['git', '-C', ROOT, 'rev-parse', 'HEAD']).strip() or status != run(['git', '-C', ROOT, 'status', '--porcelain']):
         raise ValueError('Source changed during build; commit it and build a new candidate')
     apk = output / 'writer.apk'
@@ -478,6 +489,7 @@ def main():
     b.add_argument('--version-name')
     b.add_argument('--with-upgrade-test', action='store_true')
     b.add_argument('--allow-dirty', action='store_true')
+    b.add_argument('--without-sign-in', action='store_true', help='Build with Google sign-in not set up (baselines only)')
     check = sub.add_parser('inspect'); check.add_argument('apk', type=Path)
     check.add_argument('--package', default=DEV_PACKAGE, choices=[DEV_PACKAGE, PLAY_PACKAGE])
     play_key = sub.add_parser('play-init-key', help='Create the Play upload key with an encrypted, restore-tested backup')

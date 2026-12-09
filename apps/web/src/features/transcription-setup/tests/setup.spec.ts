@@ -12,7 +12,7 @@ function view(overrides: Partial<SetupView> = {}, ivrit: WeightsState = { state:
       { id: 'whisper-large-v3-turbo', display_name: 'Whisper large-v3-turbo (multilingual)', file_name: 'ggml-large-v3-turbo.bin', bytes: 1624555275, sha256: '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69', source_url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin', source_name: 'ggerganov/whisper.cpp', license: 'MIT', notes: 'Multilingual.', input_languages: ['en', 'he', 'mixed'], weights: { state: 'not_installed', resumable_bytes: null }, selected: false, loaded: false },
     ],
     cloud: [
-      { provider: 'openai', models: ['gpt-transcribe', 'whisper-1'], credential: 'absent', check: null, verified: false, selected: false },
+      { provider: 'openai', models: ['gpt-transcribe'], credential: 'absent', check: null, verified: false, selected: false },
       { provider: 'gemini', models: ['gemini-3.8-flash'], credential: 'protected_store', check: null, verified: false, selected: false },
       { provider: 'grok', models: ['grok-speech-to-text'], credential: 'absent', check: null, verified: false, selected: false },
     ],

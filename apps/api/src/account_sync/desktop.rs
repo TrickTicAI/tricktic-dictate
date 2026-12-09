@@ -117,13 +117,8 @@ impl Stores for DesktopStores {
 /// The cloud speech models this desktop offers, as the setup view lists them.
 fn cloud_speech_models(provider: &ProviderId) -> &'static [&'static str] {
     match provider {
-        ProviderId::Openai => &[
-            "gpt-transcribe",
-            "gpt-4o-transcribe",
-            "gpt-4o-mini-transcribe",
-            "whisper-1",
-        ],
-        ProviderId::Gemini => &["gemini-3.8-flash"],
+        ProviderId::Openai => &["gpt-transcribe"],
+        ProviderId::Gemini => &["gemini-3.8-flash", "gemini-3.5-transcribe"],
         ProviderId::Grok => &["grok-voice-transcribe-2.0"],
         ProviderId::Openrouter | ProviderId::Local => &[],
     }

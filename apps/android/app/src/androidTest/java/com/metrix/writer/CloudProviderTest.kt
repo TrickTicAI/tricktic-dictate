@@ -67,7 +67,7 @@ class CloudProviderTest : AndroidTestCase() {
             // Existing Gemini encrypted files and default provider remain readable, without migration/re-entry.
             assertEquals("gemini-fixture-credential-123456789", DirectCloud(context).key(oldGemini))
             openai.saveKey("openai-fixture-credential-123456789"); val oldOpenai = openai.snapshot()
-            prefs.save("openai/gpt-4.1-mini", "cleaned")
+            prefs.save("openai/gpt-6-luna", "cleaned")
             val choice = gemini.captureChoice()
             assertEquals(oldOpenai.toString(), choice.getJSONObject("cloud").getJSONObject("cleanup_cloud").toString())
             val item = audio(); DirectCloud.prepareChoice(store, item, choice)
@@ -111,9 +111,9 @@ class CloudProviderTest : AndroidTestCase() {
     fun testUnsupportedSpeechModelAndOversizeAudioFailBeforeNetwork() {
         val client = CompatibleCloudClient("openai", "fixture-secret") { fail("Unexpected request"); Response(it) }
         val item = audio()
-        try { client.transcribeAudio(store.audio(item), CompanionPreferences(context).options("openai", "gpt-4.1-mini", "en")); fail("Text model accepted for speech") } catch (_: IllegalArgumentException) {}
+        try { client.transcribeAudio(store.audio(item), CompanionPreferences(context).options("openai", "gpt-6-luna", "en")); fail("Text model accepted for speech") } catch (_: IllegalArgumentException) {}
         java.io.RandomAccessFile(store.audio(item), "rw").use { it.setLength(25_000_001) }
-        try { client.transcribeAudio(store.audio(item), CompanionPreferences(context).options("openai", "gpt-4o-mini-transcribe", "en")); fail("Oversize uploaded") } catch (_: IllegalArgumentException) {}
+        try { client.transcribeAudio(store.audio(item), CompanionPreferences(context).options("openai", "gpt-transcribe", "en")); fail("Oversize uploaded") } catch (_: IllegalArgumentException) {}
         assertEquals(25_000_001L, store.audio(item).length())
     }
     fun testMissingOrNonTextProviderResultNeverBecomesInventedTranscript() {

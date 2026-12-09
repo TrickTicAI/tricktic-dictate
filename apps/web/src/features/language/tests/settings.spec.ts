@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { languageCatalog, languageIssue } from '../index';
+import { currentModel, languageCatalog, languageIssue, modelCapabilities } from '../index';
 import type { InputLanguage, Settings } from '@metrix-writer/contracts';
 const pagePath = '/src/features/language/tests/settings.html';
 test('language mismatch, explicit translation and readiness independently gate submission', async ({ page }) => {
@@ -40,5 +40,18 @@ test('all catalog capability combinations and unknown model fail closed', () => 
       expect(languageIssue({ ...options, output_language: { mode: 'translate', language: 'en' } }, { available: true })).not.toBeNull();
       expect(languageIssue({ ...options, selection: { provider: 'local', model: 'unknown' } }, { available: true })).toContain('no registered');
     }
+  }
+});
+test('retired OpenAI models move to their replacement, which the catalog lists', () => {
+  for (const model of ['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe']) {
+    expect(modelCapabilities({ provider: 'openai', model })).toBeUndefined();
+    expect(currentModel({ provider: 'openai', model })).toEqual({ provider: 'openai', model: 'gpt-transcribe' });
+  }
+  expect(modelCapabilities({ provider: 'openai', model: 'gpt-transcribe' })).toBeDefined();
+  expect(currentModel({ provider: 'openai', model: 'gpt-4.1-mini' }).model).toBe('gpt-6-luna');
+  // Current and other providers' models are left alone.
+  for (const selection of [{ provider: 'openai' as const, model: 'gpt-transcribe' }, { provider: 'gemini' as const, model: 'gemini-3.5-transcribe' }]) {
+    expect(currentModel(selection)).toBe(selection);
+    expect(modelCapabilities(selection)?.input_languages).toEqual(['en', 'he', 'mixed']);
   }
 });

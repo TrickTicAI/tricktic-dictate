@@ -250,7 +250,7 @@ async fn recordings_jobs_retry_cleanup_and_vocabulary_are_device_scoped() {
     );
     for suffix in ["", "/processed", "/cleanup"] {
         let method = if suffix == "/cleanup" { "POST" } else { "GET" };
-        let cleanup = r#"{"api_version":"1","data":{"provider":"openai","model":"gpt-4.1-mini"}}"#;
+        let cleanup = r#"{"api_version":"1","data":{"provider":"openai","model":"gpt-6-luna"}}"#;
         assert_eq!(
             request(
                 &service,

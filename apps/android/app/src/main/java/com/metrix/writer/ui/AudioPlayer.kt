@@ -4,7 +4,13 @@ import android.media.MediaPlayer
 import android.media.PlaybackParams
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.metrix.writer.ui.design.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -69,7 +75,7 @@ data class AudioShape(val durationMs: Long, val peaks: List<Float>, val sections
 }
 
 /**
- * Compact player: Play, a waveform scrubber, times and speed; for recordings over a minute also
+ * Compact player card: a round Play, a waveform scrubber, times and speed; for recordings over a minute also
  * ±10 s and pause sections. It always reads left to right (D-6). Playback stops when the screen pauses.
  */
 @Composable internal fun AudioPlayer(sessionId: String, file: () -> File, durationMs: Long, enabled: Boolean, failed: () -> Unit) {
@@ -104,36 +110,36 @@ data class AudioShape(val durationMs: Long, val peaks: List<Float>, val sections
             player = audio; audio.prepareAsync()
         } catch (_: Exception) { audio.release(); player = null; failed() }
     }
+    val c = W.colors
     LeftToRight {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("audio-player")) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = { if (playing) { player?.pause(); playing = false } else play() }, enabled = enabled,
-                        modifier = Modifier.size(48.dp).testTag("audio-play").semantics { contentDescription = if (playing) "Pause recording" else "Play recording" }) {
-                        WriterIcon(if (playing) "pause" else "play", tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                    Scrubber(shape, position, total, enabled, ::seek, Modifier.weight(1f).padding(horizontal = 8.dp))
+        Panel(Modifier.testTag("audio-player"), padding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The round play button (CRM primary): accent fill, white glyph.
+                Box(Modifier.size(52.dp).clip(CircleShape).background(if (enabled) c.accent else c.surface3)
+                    .clickable(enabled = enabled, role = Role.Button) { if (playing) { player?.pause(); playing = false } else play() }
+                    .testTag("audio-play").semantics { contentDescription = if (playing) "Pause recording" else "Play recording" },
+                    contentAlignment = Alignment.Center) {
+                    LineIcon(if (playing) "pause" else "play", size = 24.dp, tint = if (enabled) c.onAccent else c.text3, stroke = 2.2f)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Figures("${formatClock(position)} / ${formatClock(total)}", Modifier.padding(start = 8.dp).weight(1f), MaterialTheme.typography.labelMedium, MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (total > 60_000) {
-                        IconButton(onClick = { seek(position - 10_000) }, enabled = enabled, modifier = Modifier.semantics { contentDescription = "Back 10 seconds" }) { WriterIcon("back10") }
-                        IconButton(onClick = { seek(position + 10_000) }, enabled = enabled, modifier = Modifier.semantics { contentDescription = "Forward 10 seconds" }) { WriterIcon("forward10") }
-                    }
-                    TextButton(onClick = {
-                        speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
-                        player?.let { p -> runCatching { val was = p.isPlaying; p.playbackParams = PlaybackParams().setSpeed(speed); if (!was) p.pause() } }
-                    }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Playback speed ${speed}×, change speed" }) {
-                        Figures("${if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()}×")
-                    }
+                Scrubber(shape, position, total, enabled, ::seek, Modifier.weight(1f).padding(start = 10.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Figures("${formatClock(position)} / ${formatClock(total)}", Modifier.padding(start = 6.dp).weight(1f), W.type.caption, c.text3)
+                if (total > 60_000) {
+                    IconCircle("rotateCcw", "Back 10 seconds", { seek(position - 10_000) }, enabled = enabled)
+                    IconCircle("rotateCw", "Forward 10 seconds", { seek(position + 10_000) }, enabled = enabled)
                 }
-                val sections = shape?.sections.orEmpty()
-                if (total > 60_000 && sections.isNotEmpty()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = "Sections at pauses" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (listOf(0L) + sections).forEach { start ->
-                            AssistChip(onClick = { seek(start) }, label = { Figures(formatClock(start), style = MaterialTheme.typography.labelMedium) }, enabled = enabled,
-                                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Go to ${formatClock(start)}" })
-                        }
+                WButton("${if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()}×", {
+                    speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                    player?.let { p -> runCatching { val was = p.isPlaying; p.playbackParams = PlaybackParams().setSpeed(speed); if (!was) p.pause() } }
+                }, Modifier.semantics { contentDescription = "Playback speed ${speed}×, change speed" }, kind = ButtonKind.Ghost, enabled = enabled)
+            }
+            val sections = shape?.sections.orEmpty()
+            if (total > 60_000 && sections.isNotEmpty()) {
+                Row(Modifier.padding(bottom = 6.dp).horizontalScroll(rememberScrollState()).semantics { contentDescription = "Sections at pauses" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(0L) + sections).forEach { start ->
+                        FilterPill(formatClock(start), position >= start && (listOf(0L) + sections).none { it in (start + 1)..position }, { if (enabled) seek(start) },
+                            Modifier.semantics { contentDescription = "Go to ${formatClock(start)}" })
                     }
                 }
             }
@@ -142,11 +148,11 @@ data class AudioShape(val durationMs: Long, val peaks: List<Float>, val sections
 }
 
 @Composable private fun Scrubber(shape: AudioShape?, position: Long, total: Long, enabled: Boolean, seek: (Long) -> Unit, modifier: Modifier) {
-    val played = MaterialTheme.colorScheme.primary
-    val rest = MaterialTheme.colorScheme.outline
-    Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
+    val played = W.colors.accent
+    val rest = W.colors.lineStrong
+    Box(modifier.height(52.dp), contentAlignment = Alignment.Center) {
         val peaks = shape?.peaks
-        if (peaks != null && peaks.isNotEmpty()) Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+        if (peaks != null && peaks.isNotEmpty()) Canvas(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp)) {
             val step = size.width / peaks.size
             val split = (position.toFloat() / total) * peaks.size
             peaks.forEachIndexed { i, value ->
@@ -155,8 +161,11 @@ data class AudioShape(val durationMs: Long, val peaks: List<Float>, val sections
             }
         }
         // The slider carries input and semantics (adjustable by TalkBack); the waveform is decoration.
+        val wave = peaks != null && peaks.isNotEmpty()
         Slider(value = position.toFloat(), onValueChange = { seek(it.toLong()) }, valueRange = 0f..total.toFloat(), enabled = enabled,
-            colors = if (peaks != null && peaks.isNotEmpty()) SliderDefaults.colors(activeTrackColor = androidx.compose.ui.graphics.Color.Transparent, inactiveTrackColor = androidx.compose.ui.graphics.Color.Transparent) else SliderDefaults.colors(),
+            colors = SliderDefaults.colors(thumbColor = played, activeTrackColor = if (wave) Color.Transparent else played,
+                inactiveTrackColor = if (wave) Color.Transparent else rest, disabledThumbColor = W.colors.text3,
+                disabledActiveTrackColor = Color.Transparent, disabledInactiveTrackColor = if (wave) Color.Transparent else rest),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback position" })
     }
 }

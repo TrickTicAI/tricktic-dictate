@@ -28,6 +28,21 @@ export const languageCatalog: LanguageCatalog = {
     ...localModels.map(m => ({ selection: { provider: 'local' as const, model: m.id }, input_languages: m.input_languages as InputLanguage[], translation_targets: [], execution_location: 'self_hosted_server' as const, language_control: m.notes })),
   ],
 };
+/**
+ * The model a saved choice moves to when the provider retired the one it names
+ * (OpenAI: GPT-4.1 mini on 2027-01-14, the older speech models on 2027-02-26).
+ * The server applies the same mapping to its own saved settings.
+ */
+const RETIRED: Record<string, string> = {
+  'openai/whisper-1': 'gpt-transcribe',
+  'openai/gpt-4o-transcribe': 'gpt-transcribe',
+  'openai/gpt-4o-mini-transcribe': 'gpt-transcribe',
+  'openai/gpt-4.1-mini': 'gpt-6-luna',
+};
+export function currentModel(selection: ModelSelection): ModelSelection {
+  const model = RETIRED[`${selection.provider}/${selection.model}`];
+  return model ? { ...selection, model } : selection;
+}
 export function modelCapabilities(selection: ModelSelection): ModelCapabilities | undefined {
   return languageCatalog.models.find(model => model.selection.provider === selection.provider && model.selection.model === selection.model);
 }

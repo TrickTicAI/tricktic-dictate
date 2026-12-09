@@ -179,29 +179,96 @@ async fn openai_http_preserves_each_language_and_exact_transcript() {
 }
 
 #[tokio::test]
-async fn legacy_openai_uses_singular_language_and_mixed_detection() {
+async fn retired_openai_speech_models_are_refused_before_http() {
+    // OpenAI shuts these down on 2027-02-26. Saved choices move to
+    // gpt-transcribe on load; a request that still names one never leaves.
     let audio = AudioFixture::new();
-    for language in [InputLanguage::En, InputLanguage::He, InputLanguage::Mixed] {
-        let http = HttpFixture::new(200, success(&ProviderId::Openai), Duration::ZERO).await;
-        let mut settings = options(ProviderId::Openai, language);
-        settings.selection.model = "gpt-4o-mini-transcribe".into();
-        http.provider(ProviderId::Openai)
+    let http = HttpFixture::new(200, success(&ProviderId::Openai), Duration::ZERO).await;
+    for model in [
+        "whisper-1",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe",
+        "gpt-live-transcribe",
+    ] {
+        let mut settings = options(ProviderId::Openai, InputLanguage::He);
+        settings.selection.model = model.into();
+        let failure = http
+            .provider(ProviderId::Openai)
+            .transcribe(&audio.0, &settings)
+            .await
+            .unwrap_err();
+        assert!(matches!(failure.code, ErrorCode::UnsupportedCapability));
+        assert!(failure
+            .message
+            .contains("not supported by this cloud adapter"));
+    }
+    assert!(http.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn gemini_transcribe_sends_audio_alone_with_language_codes_and_vocabulary() {
+    let audio = AudioFixture::new();
+    for (language, codes) in [
+        (InputLanguage::En, json!(["en-US"])),
+        (InputLanguage::He, json!(["he-IL"])),
+        (InputLanguage::Mixed, json!(["he-IL", "en-US"])),
+    ] {
+        // The speech model answers in an audioTranscription part.
+        let reply = json!({"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
+            {"audioTranscription":{"text":" שלום Metrix\n"}}
+        ]}}]});
+        let http = HttpFixture::new(200, reply.to_string(), Duration::ZERO).await;
+        let mut settings = options(ProviderId::Gemini, language);
+        settings.selection.model = "gemini-3.5-transcribe".into();
+        let transcript = http
+            .provider(ProviderId::Gemini)
             .transcribe(&audio.0, &settings)
             .await
             .unwrap();
+        assert_eq!(transcript.raw_text, " שלום Metrix\n");
         let requests = http.requests.lock().unwrap();
-        let body = String::from_utf8_lossy(&requests[0].body);
-        assert!(!body.contains("name=\"languages[]\""));
-        if matches!(settings.input_language, InputLanguage::Mixed) {
-            assert!(!body.contains("name=\"language\""));
-            assert!(body.contains("mixes Hebrew and English"));
-        } else {
-            assert!(body.contains(&format!(
-                "name=\"language\"\r\n\r\n{}",
-                languages(&settings.input_language)[0]
-            )));
-        }
+        assert_eq!(
+            requests[0].uri,
+            "/models/gemini-3.5-transcribe:generateContent"
+        );
+        let value: Value = serde_json::from_slice(&requests[0].body).unwrap();
+        // No prompt, system instruction, temperature or thinking: the
+        // documented request is the audio plus its transcription config.
+        assert!(value.get("systemInstruction").is_none());
+        let parts = value["contents"][0]["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["inlineData"]["mimeType"], "audio/wav");
+        assert_eq!(
+            value["generationConfig"],
+            json!({"audioTranscriptionConfig": {
+                "languageCodes": codes, "customVocabulary": ["Metrix"]
+            }})
+        );
     }
+}
+
+#[tokio::test]
+async fn gemini_transcribe_refuses_audio_past_its_one_hour_limit() {
+    // Longer audio is cut at one hour while the reply still reports success.
+    let mut audio = AudioFixture::new();
+    audio.0.metadata.duration_ms = 60 * 60 * 1000 + 1;
+    let http = HttpFixture::new(200, success(&ProviderId::Gemini), Duration::ZERO).await;
+    let mut settings = options(ProviderId::Gemini, InputLanguage::He);
+    settings.selection.model = "gemini-3.5-transcribe".into();
+    let failure = http
+        .provider(ProviderId::Gemini)
+        .transcribe(&audio.0, &settings)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure.code, ErrorCode::UnsupportedCapability));
+    assert!(http.requests.lock().unwrap().is_empty());
+    assert!(audio.0.path.exists());
+    // Gemini 3.8 Flash has no such limit and still takes the same recording.
+    settings.selection.model = "gemini-3.8-flash".into();
+    http.provider(ProviderId::Gemini)
+        .transcribe(&audio.0, &settings)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -799,35 +866,6 @@ async fn xai_uploads_above_gemini_and_openai_limits_with_retained_audio_unchange
     assert_eq!(std::fs::read(&audio.0.path).unwrap(), bytes);
 }
 
-#[tokio::test]
-async fn legacy_openai_models_use_prompt_hints_without_new_model_only_fields() {
-    let audio = AudioFixture::new();
-    for model in ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"] {
-        let http = HttpFixture::new(200, success(&ProviderId::Openai), Duration::ZERO).await;
-        let mut settings = options(ProviderId::Openai, InputLanguage::He);
-        settings.selection.model = model.into();
-        http.provider(ProviderId::Openai)
-            .transcribe(&audio.0, &settings)
-            .await
-            .unwrap();
-        let captured = http.requests.lock().unwrap();
-        let body = String::from_utf8_lossy(&captured[0].body);
-        assert!(body.contains("name=\"model\"\r\n\r\n") && body.contains(model));
-        assert!(body.contains("name=\"response_format\"\r\n\r\njson"));
-        assert!(body.contains("name=\"language\"\r\n\r\nhe"));
-        assert!(
-            !body.contains("keywords[]")
-                && !body.contains("languages[]")
-                && !body.contains("keyterm")
-        );
-        if model == "whisper-1" {
-            assert!(body.contains("name=\"prompt\"\r\n\r\nMetrix\r\n"));
-            assert!(!body.contains("Do not translate"));
-        } else {
-            assert!(body.contains("Possible spellings (use only if spoken)"));
-        }
-    }
-}
 #[test]
 fn inline_threshold_counts_escaped_utf8_prompt_and_padding() {
     let mut opts = options(ProviderId::Gemini, InputLanguage::Mixed);

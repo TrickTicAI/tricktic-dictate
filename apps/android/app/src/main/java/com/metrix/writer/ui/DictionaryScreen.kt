@@ -2,7 +2,22 @@ package com.metrix.writer.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import com.metrix.writer.ui.design.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,46 +51,44 @@ private fun searchable(kind: String, entry: JSONObject): String = when (kind) {
     val noun = if (kind == "hints") "word" else if (kind == "snippets") "snippet" else "correction"
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var delete by rememberSaveable { mutableStateOf<Int?>(null) }
+    val kinds = listOf("hints" to "Words", "corrections" to "Corrections", "snippets" to "Snippets")
+    val c = W.colors
     // One list: the header scrolls away, so entries keep room at 360 x 640 dp and 150 % text.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
-        item { Text("A vocabulary that knows you.", style = MaterialTheme.typography.headlineSmall) }
+    LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
-            FlowRow(Modifier.semantics { contentDescription = "Dictionary list" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("hints" to "Words", "corrections" to "Corrections", "snippets" to "Snippets").forEach { (value,title) -> FilterChip(kind == value, { kind = value }, label = { Text(title) }) }
-            }
-        }
-        item { Text(when(kind) { "hints" -> "Names and terms to help recognition."; "corrections" -> "Replace a recurring spelling with your preferred text."; else -> "Say a short trigger to insert exact text." }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item {
-            OutlinedTextField(query, { query = it }, label = { Text("Search ${noun}s") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("dictionary-search"),
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.semantics { contentDescription = "Clear search" }) { WriterIcon("close") } })
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (entries.isNotEmpty()) Text("${matches.size} of ${entries.size} ${noun}${if (entries.size == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Spacer(Modifier.weight(1f))
-                Button(onClick = { editing = -1 }) { WriterIcon("add", tint = MaterialTheme.colorScheme.onPrimary); Text("Add entry") }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                Segmented("Dictionary list", kinds, kinds.first { it.first == kind }, { it.second }, { kind = it.first })
+                Footnote(when(kind) { "hints" -> "Names and terms to help recognition."; "corrections" -> "Replace a recurring spelling with your preferred text."; else -> "Say a short trigger to insert exact text." })
+                SearchField(query, { query = it }, "Search ${noun}s", tag = "dictionary-search")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (entries.isNotEmpty()) Text("${matches.size} of ${entries.size} ${noun}${if (entries.size == 1) "" else "s"}", Modifier.weight(1f).padding(start = 6.dp), style = W.type.label, color = c.text3)
+                    else Spacer(Modifier.weight(1f))
+                    WButton("Add entry", { editing = -1 }, icon = "plus", small = true)
+                }
             }
         }
         if (matches.isEmpty()) item {
             if (term.isEmpty()) EmptyState("Make it yours", "Add your first $noun.", "Dictionary")
             else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState("No matching entries", "No $noun here matches “$term”. The other half of a saved pair is searched too.", "Dictionary")
-                TextButton(onClick = { query = "" }) { Text("Clear search") }
+                WButton("Clear search", { query = "" }, kind = ButtonKind.Secondary, small = true)
             }
         }
-        items(matches) { (index, entry) ->
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(entry.optString(if (kind == "corrections") "from" else if (kind == "snippets") "phrase" else "text"), style = MaterialTheme.typography.titleMedium)
-                    if (kind != "hints") Text(entry.getString(if(kind == "corrections") "to" else "text"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { editing = index }) { Text("Edit") }
-                        TextButton(onClick = { delete = index }) { Text("Delete") }
-                        Spacer(Modifier.weight(1f))
-                        Switch(entry.optBoolean("enabled", true), { enabled -> vm.action { val fresh = prefs.document(); fresh.getJSONArray(kind).getJSONObject(index).put("enabled", enabled); prefs.saveDocument(fresh) } }, modifier = Modifier.semantics { contentDescription = "Enable " + entry.optString(if(kind == "corrections") "from" else if(kind == "snippets") "phrase" else "text") })
-                    }
+        itemsIndexed(matches) { position, (index, entry) ->
+            val name = entry.optString(if (kind == "corrections") "from" else if (kind == "snippets") "phrase" else "text")
+            val enabled = entry.optBoolean("enabled", true)
+            // The entries read as one panel: each row is a slice of it, rounded at the ends, hairlines between.
+            Row(Modifier.fillMaxWidth().panelSlice(position == 0, position == matches.lastIndex).heightIn(min = 64.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(name, style = W.type.rowTitle, color = if (enabled) c.text else c.text3)
+                    if (kind != "hints") Text(entry.getString(if(kind == "corrections") "to" else "text"), style = W.type.small, color = c.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                EntryAction("pen", "Edit") { editing = index }
+                EntryAction("trash", "Delete") { delete = index }
+                Box(Modifier.size(56.dp, 48.dp).toggleable(enabled, role = Role.Switch) { on -> vm.action { val fresh = prefs.document(); fresh.getJSONArray(kind).getJSONObject(index).put("enabled", on); prefs.saveDocument(fresh) } }
+                    .semantics { contentDescription = "Enable $name" }, contentAlignment = Alignment.Center) { Toggle(enabled) }
             }
         }
     }
@@ -88,11 +101,13 @@ private fun searchable(kind: String, entry: JSONObject): String = when (kind) {
         var error by remember { mutableStateOf<String?>(null) }
         ProtectedAlertDialog(onDismissRequest = { editing = null }, title = { Text(if(index < 0) "Add entry" else "Edit entry") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(first, { first = it }, label = { Text(when(kind) { "hints" -> "Word or name"; "corrections" -> "Spoken text"; else -> "Spoken trigger" }) })
-                if (keys.size == 2) OutlinedTextField(second, { second = it }, label = { Text(if(kind == "corrections") "Replacement" else "Exact inserted text") }, minLines = if(kind == "snippets") 3 else 1)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                OutlinedTextField(first, { first = it }, label = { Text(when(kind) { "hints" -> "Word or name"; "corrections" -> "Spoken text"; else -> "Spoken trigger" }) },
+                    shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(), textStyle = W.type.body, modifier = Modifier.fillMaxWidth())
+                if (keys.size == 2) OutlinedTextField(second, { second = it }, label = { Text(if(kind == "corrections") "Replacement" else "Exact inserted text") }, minLines = if(kind == "snippets") 3 else 1,
+                    shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(), textStyle = W.type.body, modifier = Modifier.fillMaxWidth())
+                error?.let { Text(it, style = W.type.small, color = W.colors.bad) }
             }
-        }, confirmButton = { TextButton(onClick = {
+        }, confirmButton = { WButton("Save", {
             try {
                 val fresh = prefs.document(); val values = fresh.getJSONArray(kind)
                 val value = JSONObject().put(keys[0], first).put("enabled", entry.optBoolean("enabled", true))
@@ -102,8 +117,44 @@ private fun searchable(kind: String, entry: JSONObject): String = when (kind) {
                 if(index < 0) values.put(value) else values.put(index,value)
                 prefs.saveDocument(fresh); editing = null; vm.notify("Dictionary saved.")
             } catch (e: Exception) { error = e.message }
-        }) { Text("Save") } }, dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+        }) }, dismissButton = { WButton("Cancel", { editing = null }, kind = ButtonKind.Ghost) })
     }
     delete?.let { index -> ProtectedAlertDialog(onDismissRequest = { delete = null }, title = { Text("Delete this entry?") }, text = { Text("Saved dictations keep their original dictionary snapshot.") },
-        confirmButton = { TextButton(onClick = { vm.action { val fresh=prefs.document();fresh.getJSONArray(kind).remove(index);prefs.saveDocument(fresh) };delete=null }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { delete = null }) { Text("Cancel") } }) }
+        confirmButton = { WButton("Delete", { vm.action { val fresh=prefs.document();fresh.getJSONArray(kind).remove(index);prefs.saveDocument(fresh) };delete=null }, kind = ButtonKind.Danger) },
+        dismissButton = { WButton("Cancel", { delete = null }, kind = ButtonKind.Ghost) }) }
 }
+
+/** A 44 dp icon action at a row's end; [label] is its accessible name and text. */
+@Composable private fun EntryAction(icon: String, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp, 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { text = AnnotatedString(label) },
+        contentAlignment = Alignment.Center) {
+        LineIcon(icon, size = 20.dp, tint = W.colors.text2)
+    }
+}
+
+/**
+ * Draws one slice of a panel behind a lazy-list row: the paper fill, the hairline ring with 20 dp
+ * corners at the [first] and [last] rows, and a hairline between rows.
+ */
+@Composable internal fun Modifier.panelSlice(first: Boolean, last: Boolean): Modifier {
+    val c = W.colors
+    val radius = with(LocalDensity.current) { Corner.panel.toPx() }
+    val stroke = with(LocalDensity.current) { 1.dp.toPx() }
+    return drawWithContent {
+        // Extend the shape past the row's open edges and clip, so only the closed ends are rounded.
+        val top = if (first) 0f else -radius * 2
+        val bottom = if (last) size.height else size.height + radius * 2
+        clipRect {
+            drawRoundRect(c.surface, Offset(0f, top), Size(size.width, bottom - top), CornerRadius(radius))
+            drawRoundRect(c.line, Offset(stroke / 2, top + stroke / 2), Size(size.width - stroke, bottom - top - stroke), CornerRadius(radius), style = Stroke(stroke))
+            if (!first) drawLine(c.line, Offset(16.dp.toPx(), 0f), Offset(size.width - 16.dp.toPx(), 0f), stroke)
+        }
+        drawContent()
+    }
+}
+
+@Composable internal fun writerFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = W.colors.accent, unfocusedBorderColor = W.colors.lineStrong,
+    focusedContainerColor = W.colors.surface, unfocusedContainerColor = W.colors.surface,
+    focusedLabelColor = W.colors.accentText, cursorColor = W.colors.accent,
+)

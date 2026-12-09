@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "metrix-writer-desktop"
-version = "0.41.5"
+version = "0.41.6"
 dependencies = [
  "axum",
  "base64 0.22.1",

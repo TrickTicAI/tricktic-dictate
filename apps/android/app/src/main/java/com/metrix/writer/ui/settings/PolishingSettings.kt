@@ -1,11 +1,20 @@
 package com.metrix.writer.ui.settings
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -15,6 +24,21 @@ import com.metrix.writer.ui.Page
 import com.metrix.writer.ui.ProtectedAlertDialog
 import com.metrix.writer.ui.WriterState
 import com.metrix.writer.ui.WriterViewModel
+import com.metrix.writer.ui.SettingsSearch
+import com.metrix.writer.ui.rememberSearchReveal
+import com.metrix.writer.ui.design.Banner
+import com.metrix.writer.ui.design.ButtonKind
+import com.metrix.writer.ui.design.Collapsible
+import com.metrix.writer.ui.design.Corner
+import com.metrix.writer.ui.design.Footnote
+import com.metrix.writer.ui.design.LineIcon
+import com.metrix.writer.ui.design.Panel
+import com.metrix.writer.ui.design.RowValue
+import com.metrix.writer.ui.design.SRow
+import com.metrix.writer.ui.design.Segmented
+import com.metrix.writer.ui.design.W
+import com.metrix.writer.ui.design.WButton
+import com.metrix.writer.ui.design.Tone as DTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,6 +101,14 @@ internal object Polishing {
     }
 }
 
+/** Text field colours from the design tokens, for the few multi-line and ID fields. */
+@Composable internal fun writerFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = W.colors.accent, unfocusedBorderColor = W.colors.lineStrong, focusedLabelColor = W.colors.accentText,
+    unfocusedLabelColor = W.colors.text3, cursorColor = W.colors.accent, focusedContainerColor = W.colors.surface, unfocusedContainerColor = W.colors.surface,
+    disabledContainerColor = W.colors.surface2, errorBorderColor = W.colors.bad, errorLabelColor = W.colors.bad, errorSupportingTextColor = W.colors.bad,
+    focusedTextColor = W.colors.text, unfocusedTextColor = W.colors.text, focusedSupportingTextColor = W.colors.text3, unfocusedSupportingTextColor = W.colors.text3,
+)
+
 @Composable internal fun PolishingPage(vm: WriterViewModel, state: WriterState, navigate: (String) -> Unit) {
     state.revision
     val context = vm.context
@@ -100,49 +132,48 @@ internal object Polishing {
         }
     }
     Page {
-        PageIntro("Choose the words $PRODUCT_NAME types. Your spoken words are always kept in History.")
-        SettingsGroup("What gets typed", choices = true, footer = "If the chosen wording is unavailable, $PRODUCT_NAME types the saved original.") {
-            RadioRow(Wording.Spoken.title, "“hello sam how are you”", wording == Wording.Spoken, { choose(Wording.Spoken) }, tag = "wording-raw")
-            RadioRow(Wording.Corrected.title, "Your dictionary's corrections and snippets are applied", wording == Wording.Corrected, { choose(Wording.Corrected) }, tag = "wording-dictionary")
-            RadioRow(Wording.Polished.title, "“Hello Sam, how are you?” Grammar, sentences and paragraphs fixed online, as on the computer", wording == Wording.Polished, { choose(Wording.Polished) }, tag = "wording-cleaned")
+        SettingsGroup("What gets typed", choices = true, footer = "Your spoken words are always kept in History.") {
+            RadioRow(Wording.Spoken.title, "Exactly the words you said", wording == Wording.Spoken, { choose(Wording.Spoken) }, tag = "wording-raw")
+            RadioRow(Wording.Corrected.title, "Your corrections and snippets applied", wording == Wording.Corrected, { choose(Wording.Corrected) }, tag = "wording-dictionary")
+            RadioRow(Wording.Polished.title, "Grammar and punctuation fixed online", wording == Wording.Polished, { choose(Wording.Polished) }, tag = "wording-cleaned")
         }
-        if (cleanup != "off" && wording != Wording.Polished) SettingsGroup {
-            InfoRow("Polishing still runs in the background", "${Polishing.modelLabel(cleanup)} polishes each dictation's text; the result is kept in History but not inserted.", Tone.Attention)
-            ActionRow("Stop background polishing", { vm.action { prefs.save("off", prefs.delivery(), prefs.cleanupReasoning()); vm.notify("Background polishing stopped.") } }, enabled = !state.actionBusy)
+        if (cleanup != "off" && wording != Wording.Polished) Banner("Polishing still runs in the background",
+            "${Polishing.modelLabel(cleanup)} polishes each dictation; the result is kept in History but not typed.", DTone.Warn, icon = "alertTri") {
+            WButton("Stop background polishing", { vm.action { prefs.save("off", prefs.delivery(), prefs.cleanupReasoning()); vm.notify("Background polishing stopped.") } },
+                kind = ButtonKind.Secondary, small = true, enabled = !state.actionBusy)
         }
         if (wording == Wording.Polished) {
             val provider = CloudProviders.get(cleanup.substringBefore('/'))
             val model = cleanup.substringAfter('/')
             val usable = Polishing.usable(context, cleanup)
-            SettingsGroup("Polishing", footer = "Only text is sent for polishing, never audio. That includes dictations your phone transcribes offline: their text goes to ${Polishing.modelLabel(cleanup)}.") {
-                NavRow("Model", Polishing.modelLabel(cleanup), { navigate("Settings/${SettingsRoutes.POLISHING_MODEL}") }, tag = "polishing-model")
+            SettingsGroup("Polishing", footer = "Only text is sent for polishing, never audio, also for dictations transcribed offline.") {
+                NavRow("Model", CloudProviders.modelName(provider.id, model), { navigate("Settings/${SettingsRoutes.POLISHING_MODEL}") }, tag = "polishing-model")
                 NavRow("Instructions", Polishing.instructionsSummary(context), { navigate("Settings/${SettingsRoutes.POLISHING_INSTRUCTIONS}") }, tag = "polishing-instructions")
-                NavRow(SettingsRoutes.keyPage(provider), Keys.summary(context, provider), { navigate("Settings/${SettingsRoutes.keyPage(provider)}") },
-                    tone = if (usable) Keys.summaryTone(context, provider) else Tone.Attention)
-                ActionRow("Try polishing", {
-                    val sample = Polishing.sample(DictationChoice(context).language())
-                    vm.action {
-                        val result = DirectCloud(context, provider.id).tryPolishing(model, sample, prefs.cleanupReasoning())
-                        withContext(Dispatchers.Main) { trial = listOf(sample, result) }
-                        vm.notify("Polishing works with ${Polishing.modelLabel(cleanup)}.")
-                    }
-                }, value = "Sends one sample sentence to ${provider.name} and shows the result. Costs a tiny amount.",
-                    enabled = usable && !state.actionBusy, tag = "polishing-try")
-                trial?.let { (before, after) ->
-                    GroupBlock(Modifier.testTag("polishing-trial")) {
-                        Text("Before", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(before, style = MaterialTheme.typography.bodyMedium)
-                        Text("After", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(after, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-                NavRow("Polishing options", "Thinking effort: ${CustomTextModels.reasoningLabel(prefs.cleanupReasoning())} · " +
-                    CustomTextModels(context).list().size.let { if (it == 1) "1 model added by you" else "$it models added by you" },
+                val keyState = Keys.state(context, provider)
+                NavRow(SettingsRoutes.keyPage(provider), null, { navigate("Settings/${SettingsRoutes.keyPage(provider)}") },
+                    trailing = { StatusChip(Keys.label(keyState), if (usable) Keys.tone(keyState) else Tone.Attention) })
+                NavRow("Polishing options", "Effort: ${CustomTextModels.reasoningLabel(prefs.cleanupReasoning())}",
                     { navigate("Settings/${SettingsRoutes.POLISHING_OPTIONS}") })
+                GroupBlock {
+                    WButton("Try polishing", {
+                        val sample = Polishing.sample(DictationChoice(context).language())
+                        vm.action {
+                            val result = DirectCloud(context, provider.id).tryPolishing(model, sample, prefs.cleanupReasoning())
+                            withContext(Dispatchers.Main) { trial = listOf(sample, result) }
+                            vm.notify("Polishing works with ${Polishing.modelLabel(cleanup)}.")
+                        }
+                    }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, icon = "sparkle", enabled = usable && !state.actionBusy, tag = "polishing-try")
+                    Footnote("Sends one sample sentence to ${provider.name}. Costs a tiny amount.")
+                    trial?.let { (before, after) -> TrialResult(before, after) }
+                }
             }
-            SettingsGroup("When polishing is unavailable", footer = "After both models fail or the wait ends, use your original with corrections and snippets. A later response is never typed. These controls are saved on this phone.") {
-                val backup = prefs.fallbackCleanup()
-                ActionRow("Fallback model", { backupPicker = !backupPicker }, value = if (backup == "off") "None" else Polishing.modelLabel(backup), tag = "polishing-fallback")
+            val backup = prefs.fallbackCleanup()
+            SettingsGroup("When polishing fails or is slow", footer = "Then your original with corrections is typed. A later answer is kept in History, never typed.") {
+                val backupLabel = if (backup == "off") "None" else CloudProviders.modelName(backup.substringBefore('/'), backup.substringAfter('/'))
+                SRow("Fallback model", Modifier.hairlineAbove().clickable(role = Role.Button) { backupPicker = !backupPicker }.testTag("polishing-fallback")) {
+                    RowValue(backupLabel, modifier = Modifier.weight(1f, fill = false))
+                    LineIcon("chevD", size = 18.dp, tint = W.colors.text3, modifier = Modifier.rotate(if (backupPicker) 180f else 0f))
+                }
                 if (backupPicker) {
                     RadioRow("No fallback", null, backup == "off", { vm.action { prefs.saveReliability("off"); backupPicker = false; vm.notify("Fallback off.") } })
                     CloudProviders.all.filter { it.text }.forEach { option ->
@@ -156,42 +187,62 @@ internal object Polishing {
                 }
                 if (backup != "off") {
                     val backupProvider = CloudProviders.get(backup.substringBefore('/'))
-                    NavRow(SettingsRoutes.keyPage(backupProvider), Keys.summary(context, backupProvider), { navigate("Settings/${SettingsRoutes.keyPage(backupProvider)}") })
-                    ActionRow("Check fallback", {
-                        vm.action {
-                            val sample = Polishing.sample(DictationChoice(context).language())
-                            val result = DirectCloud(context, backupProvider.id).tryPolishing(backup.substringAfter('/'), sample, "provider_default")
-                            withContext(Dispatchers.Main) { trial = listOf(sample, result) }
-                            vm.notify("Fallback sample succeeded with ${Polishing.modelLabel(backup)}.")
-                        }
-                    }, value = "Sends one sample sentence. A saved key alone does not verify inference.", enabled = DirectCloud(context, backupProvider.id).configured() && !state.actionBusy, tag = "polishing-check-fallback")
-                    if (backupProvider.id == provider.id) InfoRow("Shared provider", "Both models use the same provider account. A quota or provider outage can affect both.", Tone.Attention)
-                    InfoRow("Backup starts after ${prefs.fallbackAfterMs() / 1000.0} seconds", "A failure or invalid response starts it immediately. Both requests can be charged.")
+                    val backupKey = Keys.state(context, backupProvider)
+                    NavRow(SettingsRoutes.keyPage(backupProvider), null, { navigate("Settings/${SettingsRoutes.keyPage(backupProvider)}") },
+                        trailing = { StatusChip(Keys.label(backupKey), Keys.tone(backupKey)) })
+                    if (backupProvider.id == provider.id) InfoRow("Shared provider", "A quota or outage at ${provider.name} can affect both models.", Tone.Attention)
+                    GroupBlock {
+                        WButton("Check fallback", {
+                            vm.action {
+                                val sample = Polishing.sample(DictationChoice(context).language())
+                                val result = DirectCloud(context, backupProvider.id).tryPolishing(backup.substringAfter('/'), sample, "provider_default")
+                                withContext(Dispatchers.Main) { trial = listOf(sample, result) }
+                                vm.notify("Fallback sample succeeded with ${Polishing.modelLabel(backup)}.")
+                            }
+                        }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, enabled = DirectCloud(context, backupProvider.id).configured() && !state.actionBusy,
+                            tag = "polishing-check-fallback")
+                        Footnote("A saved key alone does not prove the model answers.")
+                    }
                 }
-            }
-            if (prefs.polishStyle() == "super") SettingsGroup("Polish check", footer = "Writer compares each polished answer with what you said. A refused sentence stays as you said it; the rest stays polished. Saved on this phone.") {
-                val current = prefs.polishCheck()
-                POLISH_CHECKS.forEach { (id, title, detail) ->
-                    RadioRow(title, detail, current == id, {
-                        if (!state.actionBusy) vm.action { prefs.savePolishCheck(id); vm.notify("Polish check: $title.") }
-                    }, tag = "polish-check-$id")
-                }
-            }
-            SettingsGroup("If polishing is slow", footer = "Then the original is typed. A polished version that arrives later is saved in History and never typed again.") {
-                val backup = prefs.fallbackCleanup()
                 val wait = prefs.polishTimeoutMs()
                 val waits = listOf(3000L, 5000L, 10000L)
-                InfoRow("Wait up to ${seconds(wait)}", "Measured after transcription." + (if (backup != "off") " The backup gets at least two seconds." else "") +
-                    (if (wait !in waits) " This is a custom wait; choose one below to change it." else ""), tag = "polishing-wait")
-                GroupBlock {
-                    FlowRow(Modifier.semantics { contentDescription = "Polishing wait limit" }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        waits.forEach { choice -> FilterChip(wait == choice,
-                            { vm.action { prefs.saveReliability(backup, prefs.fallbackAfterMs(), choice); vm.notify("Polishing wait saved.") } },
-                            label = { Text("${choice / 1000}s") }, modifier = Modifier.heightIn(min = 48.dp)) }
+                SRow("Wait up to", rememberSearchReveal("If polishing is slow", RoundedCornerShape(Corner.field)).hairlineAbove().testTag("polishing-wait"),
+                    description = if (wait !in waits) "Custom: ${seconds(wait)}" else null) {
+                    Segmented("Polishing wait limit", waits, wait, { "${it / 1000}s" }, { choice ->
+                        if (choice != wait) vm.action { prefs.saveReliability(backup, prefs.fallbackAfterMs(), choice); vm.notify("Polishing wait saved.") }
+                    }, Modifier.width(190.dp))
+                }
+            }
+            Panel {
+                Collapsible("Advanced", if (prefs.polishStyle() == "super") "Polish check: ${POLISH_CHECKS.find { it.first == prefs.polishCheck() }?.second ?: prefs.polishCheck()}"
+                    else "Wait and backup timing", initiallyOpen = SettingsSearch.pending("Polish check")) {
+                    if (prefs.polishStyle() == "super") Column(rememberSearchReveal("Polish check", RoundedCornerShape(Corner.field)).selectableGroup()) {
+                        Text("Polish check", style = W.type.label, color = W.colors.text2, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+                        val current = prefs.polishCheck()
+                        POLISH_CHECKS.forEach { (id, title, detail) ->
+                            RadioRow(title, detail, current == id, {
+                                if (!state.actionBusy) vm.action { prefs.savePolishCheck(id); vm.notify("Polish check: $title.") }
+                            }, tag = "polish-check-$id")
+                        }
+                        Footnote("A refused sentence stays as you said it; the rest stays polished.", Modifier.padding(vertical = 6.dp))
                     }
+                    InfoRow("Wait timing", "Measured after transcription." + (if (backup != "off") " The backup gets at least two seconds." else ""))
+                    if (backup != "off") InfoRow("Backup starts after ${prefs.fallbackAfterMs() / 1000.0} seconds", "A failure or invalid response starts it immediately. Both requests can be charged.")
                 }
             }
         }
+    }
+}
+
+/** The sample sentence before and after polishing. */
+@Composable private fun TrialResult(before: String, after: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.field)).background(W.colors.surface2).padding(14.dp).testTag("polishing-trial"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Before", style = W.type.caption, color = W.colors.text3)
+        Text(before, style = W.type.small, color = W.colors.text2)
+        Spacer(Modifier.height(4.dp))
+        Text("After", style = W.type.caption, color = W.colors.accentText)
+        Text(after, style = W.type.body, color = W.colors.text)
     }
 }
 
@@ -209,14 +260,13 @@ private val POLISH_CHECKS = listOf(
     val prefs = remember { CompanionPreferences(context) }
     val current = if (Wording.of(prefs) == Wording.Polished) prefs.cleanup() else null
     Page {
-        PageIntro("Choose the model that polishes your text. Only the text of a dictation is sent, never audio.")
         CloudProviders.all.filter { it.text }.forEach { provider ->
             val configured = DirectCloud(context, provider.id).configured()
             val added = CustomTextModels(context).forProvider(provider.id).map { it.model }.toSet()
             SettingsGroup(provider.name, footer = provider.note.takeIf { !provider.transcribes && it.isNotEmpty() }) {
-                if (!configured) NavRow("Add ${provider.name} key", "Needed before its models can polish", {
+                if (!configured) NavRow("Add ${provider.name} key", null, {
                     PendingChoice.polishing = null; navigate("Settings/${SettingsRoutes.keyPage(provider)}")
-                }, tone = Tone.Attention)
+                }, icon = "key", trailing = { StatusChip("Needed", Tone.Attention) })
                 CloudProviders.cleanupModels(context, provider.id).forEach { model ->
                     val id = "${provider.id}/${model.id}"
                     RadioRow(model.name, if (model.id in added) "Added by you" else null, current == id, {
@@ -228,8 +278,8 @@ private val POLISH_CHECKS = listOf(
                 }
             }
         }
-        SettingsGroup {
-            NavRow("Your own models", "Add a model by the ID its provider publishes", { navigate("Settings/${SettingsRoutes.POLISHING_OPTIONS}") })
+        SettingsGroup(footer = "Only the text of a dictation is sent, never audio.") {
+            NavRow("Your own models", "Add by ID", { navigate("Settings/${SettingsRoutes.POLISHING_OPTIONS}") })
         }
     }
 }
@@ -263,37 +313,38 @@ private val POLISH_CHECKS = listOf(
             SettingsGroup("Your own models", footer = "Add a model by the ID its provider publishes. $PRODUCT_NAME cannot check it in advance; use Try polishing after choosing it.") {
                 val entries = store.list()
                 entries.forEach { entry ->
-                    ActionRow(entry.model, { removing = entry }, value = "${CloudProviders.get(entry.provider).name} · tap to remove")
-                }
-                if (entries.isEmpty()) InfoRow("None added", "Built-in models are listed on Polishing model.")
-                GroupBlock {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        textProviders.forEach { option -> FilterChip(provider == option.id, { provider = option.id; customError = null }, label = { Text(option.name) }) }
+                    SRow(entry.model, Modifier.hairlineAbove(), description = CloudProviders.get(entry.provider).name) {
+                        WButton("Remove", { removing = entry }, kind = ButtonKind.DangerSoft, small = true)
                     }
+                }
+                if (entries.isEmpty()) InfoRow("None added", "See Polishing model")
+                GroupBlock {
+                    Segmented("Provider", textProviders.map { it.id }, provider, { CloudProviders.get(it).name }, { provider = it; customError = null })
                     OutlinedTextField(custom, { custom = it; customError = null }, label = { Text("Model ID") },
                         placeholder = { Text(if (provider == "openrouter") "publisher/model" else "model-id") },
-                        singleLine = true, isError = customError != null, modifier = Modifier.fillMaxWidth().testTag("custom-model-id"))
-                    customError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    Button(onClick = {
+                        singleLine = true, isError = customError != null, shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(),
+                        modifier = Modifier.fillMaxWidth().testTag("custom-model-id"))
+                    customError?.let { Text(it, color = W.colors.bad, style = W.type.small) }
+                    WButton("Add model", {
                         val entry = custom.trim()
                         val problem = CustomTextModels.validate(store.list() + CustomTextModel(provider, entry))
                         if (problem != null) customError = problem else {
                             store.add(provider, entry); custom = ""; revision++
                             vm.notify("Added $entry for ${CloudProviders.get(provider).name}. Choose it on Polishing model, then try polishing.")
                         }
-                    }, enabled = custom.isNotBlank()) { Text("Add model") }
+                    }, Modifier.fillMaxWidth(), icon = "plus", enabled = custom.isNotBlank())
                 }
             }
         }
     }
     removing?.let { entry -> ProtectedAlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove ${entry.model}?") },
         text = { Text("Saved transcripts and history are unchanged. Polishing requests naming this model need it added again.") },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { WButton("Remove", {
             store.remove(entry.provider, entry.model)
             if (prefs.cleanup() == "${entry.provider}/${entry.model}") prefs.save("${entry.provider}/${CloudProviders.get(entry.provider).cleanup.first().id}", prefs.delivery(), prefs.cleanupReasoning())
             removing = null; revision++
-        }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } }) }
+        }, kind = ButtonKind.Danger, small = true) },
+        dismissButton = { WButton("Cancel", { removing = null }, kind = ButtonKind.Ghost, small = true) }) }
 }
 
 /** The instructions the polishing model follows: Super like the computer, or Light punctuation-only. */
@@ -315,8 +366,7 @@ private val POLISH_CHECKS = listOf(
         if (!state.actionBusy) vm.action { prefs.savePolish(style, prefs.polish().instructions, next); vm.notify("Writing style saved.") }
     }
     Page {
-        PageIntro("The instructions your polishing model follows, shared with your computer.")
-        SettingsGroup("Style", footer = "Light only fixes punctuation, capitals and spacing. The style stays on this phone.") {
+        SettingsGroup("Style", choices = true, footer = "The style stays on this phone; the instructions sync with your computer.") {
             RadioRow("Like the computer", "Full polish: grammar, sentences and paragraphs", style == "super", {
                 if (!state.actionBusy) vm.action { prefs.savePolish("super", prefs.polish().instructions, prefs.polish().formatting); vm.notify("Polishes like the computer.") }
             }, tag = "polish-style-super")
@@ -324,7 +374,7 @@ private val POLISH_CHECKS = listOf(
                 if (!state.actionBusy) vm.action { prefs.savePolish("light", prefs.polish().instructions, prefs.polish().formatting); vm.notify("Light polishing.") }
             }, tag = "polish-style-light")
         }
-        SettingsGroup("Instructions", footer = "Changes apply to the next dictation and sync to your computer. Up to 16,384 bytes.") {
+        SettingsGroup("Instructions", footer = "Changes apply to the next dictation and sync to your computer.") {
             GroupBlock {
                 OutlinedTextField(draft, { next ->
                     draft = next
@@ -333,29 +383,24 @@ private val POLISH_CHECKS = listOf(
                     if (problem == null) prefs.savePolish(style, next, formatting)
                 }, label = { Text("Polishing instructions") }, minLines = 4, maxLines = 12, isError = error != null,
                     supportingText = { Text(error ?: "${draft.toByteArray(Charsets.UTF_8).size} / 16,384 bytes") },
+                    shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(), textStyle = W.type.body,
                     modifier = Modifier.fillMaxWidth().testTag("polish-instructions"))
+                WButton("Reset to default", {
+                    if (!state.actionBusy) vm.action { prefs.resetPolish(); draft = PolishPrompts.SUPER; error = null; vm.notify("Polishing instructions reset.") }
+                }, kind = ButtonKind.Secondary, small = true, icon = "rotateCcw",
+                    enabled = (style != "super" || draft != PolishPrompts.SUPER || formatting != PolishFormatting()) && !state.actionBusy, tag = "polish-reset")
             }
-            ActionRow("Reset to default", {
-                if (!state.actionBusy) vm.action { prefs.resetPolish(); draft = PolishPrompts.SUPER; error = null; vm.notify("Polishing instructions reset.") }
-            }, value = "The computer's Super instructions",
-                enabled = (style != "super" || draft != PolishPrompts.SUPER || formatting != PolishFormatting()) && !state.actionBusy, tag = "polish-reset")
         }
         if (style == "super") SettingsGroup("Writing style", footer = "The same preferences as the computer's Super mode.") {
             GroupBlock {
-                Text("Rewrite strength", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("light" to "Light", "polished" to "Polished", "concise" to "Concise").forEach { (id, label) ->
-                        FilterChip(formatting.rewrite == id, { update(formatting.copy(rewrite = id)) }, label = { Text(label) },
-                            enabled = !state.actionBusy, modifier = Modifier.testTag("polish-rewrite-$id"))
-                    }
-                }
-                Text("Layout", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("automatic" to "Natural paragraphs", "single_line" to "One line").forEach { (id, label) ->
-                        FilterChip(formatting.layout == id, { update(formatting.copy(layout = id)) }, label = { Text(label) },
-                            enabled = !state.actionBusy, modifier = Modifier.testTag("polish-layout-$id"))
-                    }
-                }
+                val rewrites = listOf("light" to "Light", "polished" to "Polished", "concise" to "Concise")
+                Text("Rewrite strength", style = W.type.label, color = W.colors.text2)
+                Segmented("Rewrite strength", rewrites.map { it.first }, formatting.rewrite, { id -> rewrites.first { it.first == id }.second },
+                    { if (!state.actionBusy) update(formatting.copy(rewrite = it)) }, tag = { "polish-rewrite-$it" })
+                val layouts = listOf("automatic" to "Natural paragraphs", "single_line" to "One line")
+                Text("Layout", style = W.type.label, color = W.colors.text2)
+                Segmented("Layout", layouts.map { it.first }, formatting.layout, { id -> layouts.first { it.first == id }.second },
+                    { if (!state.actionBusy) update(formatting.copy(layout = it)) }, tag = { "polish-layout-$it" })
             }
             SwitchRow("Remove fillers and false starts", null, formatting.removeFillers, { update(formatting.copy(removeFillers = it)) },
                 enabled = !state.actionBusy, tag = "polish-fillers")

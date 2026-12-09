@@ -10,11 +10,11 @@ function job(cleanup: CleanupResult) {
 test('opt-in failure, retry and separate result keep raw visible', async ({ page }) => {
   let posts = 0;
   let cleanup: CleanupResult = { state: 'off' };
-  await page.route('**/api/v1/cleanup/providers', (route) => route.fulfill({ json: { api_version: '1', data: [{ selection: { provider: 'openai', model: 'gpt-4.1-mini' }, configured: true, execution_location: 'cloud' }] } }));
+  await page.route('**/api/v1/cleanup/providers', (route) => route.fulfill({ json: { api_version: '1', data: [{ selection: { provider: 'openai', model: 'gpt-6-luna' }, configured: true, execution_location: 'cloud' }] } }));
   await page.route(`**/api/v1/jobs/${id}/cleanup`, async (route) => {
     posts++;
-    expect(route.request().postDataJSON()).toEqual({ api_version: '1', data: { provider: 'openai', model: 'gpt-4.1-mini' } });
-    cleanup = posts === 1 ? { state: 'failed', error: { code: 'provider_timeout', message: 'Cleanup timed out. Original available.', retryable: true } } : { state: 'succeeded', cleaned_text: 'שלום Hello Foo@EXAMPLE.com.', selection: {provider: 'openai', model: 'gpt-4.1-mini'} };
+    expect(route.request().postDataJSON()).toEqual({ api_version: '1', data: { provider: 'openai', model: 'gpt-6-luna' } });
+    cleanup = posts === 1 ? { state: 'failed', error: { code: 'provider_timeout', message: 'Cleanup timed out. Original available.', retryable: true } } : { state: 'succeeded', cleaned_text: 'שלום Hello Foo@EXAMPLE.com.', selection: {provider: 'openai', model: 'gpt-6-luna'} };
     await route.fulfill({ status: 202, json: { api_version: '1', data: job({ state: 'pending' }) } });
   });
   await page.route(`**/api/v1/jobs/${id}`, (route) => route.fulfill({ json: { api_version: '1', data: job(cleanup) } }));
@@ -44,7 +44,7 @@ test('restored pending is visibly retryable without auto posting', async ({page}
   await expect(page.getByRole('textbox', {name: 'Original transcript', exact: true})).toBeVisible();
 });
 test('missing keys disable cloud action without hiding original', async ({page}) => {
-  await page.route('**/api/v1/cleanup/providers', (route) => route.fulfill({json: {api_version: '1', data: [{selection: {provider: 'openai', model: 'gpt-4.1-mini'}, configured: false, execution_location: 'cloud'}]}}));
+  await page.route('**/api/v1/cleanup/providers', (route) => route.fulfill({json: {api_version: '1', data: [{selection: {provider: 'openai', model: 'gpt-6-luna'}, configured: false, execution_location: 'cloud'}]}}));
   await page.goto('/src/features/cleanup/tests/panel.html');
   await expect(page.getByText('Configure this provider’s API key on the server to enable cleanup.')).toBeVisible();
   await expect(page.getByRole('button', {name: 'Clean up transcript', exact: true})).toBeDisabled();

@@ -34,7 +34,7 @@ export function executionLabel(provider: string, integrated: boolean): string {
 
 /**
  * A text model's id as a name: `gemini-3.8-flash` → "Gemini 3.8 Flash",
- * `openai/gpt-5-mini` → "GPT-5 mini". Only for display; ids stay ids everywhere else.
+ * `openai/gpt-6-luna` → "GPT-6 luna". Only for display; ids stay ids everywhere else.
  */
 export function textModelName(id: string): string {
   const base = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id;

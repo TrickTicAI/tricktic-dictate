@@ -260,7 +260,7 @@ class AccountSyncTest : InstrumentationTestCase() {
         val id = com.metrix.writer.sync.Contract.SETTING_IDS.getValue("transcription_model")
         val current = cloud.records(alice.uid).getValue(id)
         val engineBefore = DictationChoice(context).engineLabel()
-        val value = JSONObject().put("provider", "openai").put("model", "gpt-4o-transcribe")
+        val value = JSONObject().put("provider", "openai").put("model", "gpt-transcribe")
         runBlocking { cloud.remote(alice.uid, remoteOp(id, current.getLong("revision"), live(JSONObject().put("kind", "setting").put("key", "transcription_model").put("value", value)),
             category = "settings", origin = current.getString("origin_device_id"))) }
         sync.pass()

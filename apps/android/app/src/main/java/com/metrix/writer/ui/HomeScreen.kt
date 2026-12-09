@@ -21,6 +21,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.metrix.writer.*
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
+import com.metrix.writer.ui.design.*
 
 /*
  * Home (MW-ANDROID-02 "Home"): one primary action, the engine and output in words, the live
@@ -41,95 +50,105 @@ import kotlinx.coroutines.delay
         state.records.firstOrNull { it.attention() == Attention.INTERRUPTED }?.let { row ->
             Notice("Recording recovered", "Writer stopped while this recording was in progress. The audio is saved. It will not be typed anywhere.", Status.Warn,
                 Modifier.testTag("home-recovered")) {
-                Button(onClick = { navigate("History/${row.id}") }) { Text("Open") }
+                WButton("Open", { navigate("History/${row.id}") }, kind = ButtonKind.Secondary, small = true)
             }
         }
-        DictationCard(vm, state, latest, start)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            EngineChip(choice) { navigate("Settings/Engine") }
-            OutputChip { navigate("Settings/Polishing") }
-        }
-        if ((!choice.isPhone() && !DirectCloud(context).configured()) || (choice.isPhone() && !runCatching { PhoneModels(context).file(choice.model()).exists() }.getOrDefault(false))) {
-            SettingRow("Finish setting up", "Choose an available transcription model", { navigate("Settings/Setup") }, "record")
-        }
+        DictationCard(vm, state, latest, start, choice, navigate)
+        // Setup that is still open, as one group of rows (H2: one message for one state).
+        val needsModel = (!choice.isPhone() && !DirectCloud(context).configured()) || (choice.isPhone() && !runCatching { PhoneModels(context).file(choice.model()).exists() }.getOrDefault(false))
         val insertion = PermissionStatus.read(context)
-        if (!insertion.enabled || !AccessibilityConsent(context).accepted) {
-            SettingRow(if (insertion.enabled) "Text insertion is paused" else "Type into other apps",
-                "Review Accessibility access · optional; recording here still works", { review { } }, "Dictionary")
-        }
+        val insertionOff = !insertion.enabled || !AccessibilityConsent(context).accepted
         val overlay = FloatingPreferences(context)
-        if (overlay.snoozed()) SettingRow("Floating control is hidden", "Tap to show it now", { overlay.showNow(); vm.notify("Floating control restored beside supported text fields.") }, "record")
+        if (needsModel || insertionOff || overlay.snoozed()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupTitle("To do")
+            Panel {
+                Rows {
+                    if (needsModel) LinkRow("Choose a speech model", null, { navigate("Settings/Setup") }, icon = "wave", description = "Nothing can be transcribed until one is available")
+                    if (insertionOff) LinkRow(if (insertion.enabled) "Text insertion is paused" else "Type into other apps", "Optional", { review { } }, icon = "keyboard")
+                    if (overlay.snoozed()) LinkRow("Floating control is hidden", "Show", { overlay.showNow(); vm.notify("Floating control restored beside supported text fields.") }, icon = "eyeOff")
+                }
+            }
+        }
         if (latest != null && !latest.busy) {
-            Text("Last dictation", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            GroupTitle("Last dictation")
             LastDictation(latest, { vm.notify("Copied.") }) { navigate("History/${latest.id}") }
         }
-        val earlier = state.records.drop(1).take(2)
-        if (earlier.isNotEmpty() || latest == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Earlier", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { navigate("History") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("View all") }
+        val earlier = state.records.drop(1).take(3)
+        if (earlier.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupTitle("Earlier") { WButton("View all", { navigate("History") }, kind = ButtonKind.Ghost, small = true) }
+            DictationRows(earlier) { row -> navigate("History/${row.id}") }
         }
         if (state.records.isEmpty()) EmptyState("A fresh page", "Your first dictation will appear here.", "History")
-        earlier.forEach { row -> DictationRow(row) { navigate("History/${row.id}") } }
     }
 }
 
 /** The live card: start, record, save, process, with the original shown as soon as it exists. */
-@Composable private fun DictationCard(vm: WriterViewModel, state: WriterState, latest: Dictation?, start: () -> Unit) {
+@Composable private fun DictationCard(vm: WriterViewModel, state: WriterState, latest: Dictation?, start: () -> Unit, choice: DictationChoice, navigate: (String) -> Unit) {
     var cancel by rememberSaveable { mutableStateOf(false) }
     val working = latest?.takeIf { it.busy && it.view?.stage != ProcessingStage.RECORDING }
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().animateContentSize()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            when {
-                state.capture == "starting" -> {
-                    Text("Starting microphone…", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+    val c = W.colors
+    val shape = RoundedCornerShape(Corner.panel)
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.surface)
+        .background(Brush.verticalGradient(0f to c.accentSoft, .75f to c.surface)).border(1.dp, c.line, shape)
+        .animateContentSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        when {
+            state.capture == "starting" -> {
+                Text("Starting microphone…", style = W.type.heading, color = c.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface3)
+            }
+            state.capture == "recording" -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(c.bad))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Recording", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = W.type.section, color = c.text)
                 }
-                state.capture == "recording" -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Recording", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge)
-                        Figures(formatClock(state.elapsed), Modifier.semantics { contentDescription = "Recording time ${formatClock(state.elapsed)}" }, MaterialTheme.typography.titleLarge)
+                Figures(formatClock(state.elapsed), Modifier.semantics { contentDescription = "Recording time ${formatClock(state.elapsed)}" },
+                    W.type.figure.copy(fontSize = 44.sp, lineHeight = 48.sp), color = c.text)
+                LeftToRight { HomeLevel({ vm.manager.capture.level }) }
+                LaunchedEffect(Unit) { CaptureService.visibleRecording(CaptureService.activeSessionId, false) }
+                ButtonRow {
+                    WButton("Stop", vm::finish, Modifier.weight(1f).semantics { contentDescription = "Stop and transcribe" }, icon = "stop", tag = "stop-recording")
+                    WButton("Cancel", { cancel = true }, Modifier.weight(1f).semantics { contentDescription = "Cancel: continue, stop, keep or discard" }, kind = ButtonKind.Secondary)
+                }
+                Text("No time limit. Audio is saved as you speak.", style = W.type.small, color = c.text3)
+            }
+            state.capture == "saving" -> {
+                Text("Saving recording…", style = W.type.heading, color = c.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface3)
+            }
+            working != null -> ProcessingCard(vm, working)
+            state.processing -> {
+                Text("Working on a saved recording", style = W.type.heading, color = c.text)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface3)
+                WButton("Stop processing · keep audio", vm::stopProcessing, kind = ButtonKind.Secondary, small = true)
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ready when you are", style = W.type.heading, color = c.text)
+                        Text("Speak, then copy or insert the text.", style = W.type.small, color = c.text3)
                     }
-                    LeftToRight { HomeLevel({ vm.manager.capture.level }) }
-                    LaunchedEffect(Unit) { CaptureService.visibleRecording(CaptureService.activeSessionId, false) }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = vm::finish, modifier = Modifier.heightIn(min = 48.dp).testTag("stop-recording").semantics { contentDescription = "Stop and transcribe" }) {
-                            WriterIcon("stop", tint = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp)); Text("Stop")
-                        }
-                        TextButton(onClick = { cancel = true }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Cancel: continue, stop, keep or discard" }) { Text("Cancel") }
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(c.accentSoft), contentAlignment = Alignment.Center) { LineIcon("wave", size = 26.dp, tint = c.accentText) }
+                }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.card)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(Corner.card)).padding(horizontal = 14.dp)) {
+                    Rows {
+                        EngineRow(choice) { navigate("Settings/Engine") }
+                        OutputRow { navigate("Settings/Polishing") }
                     }
-                    Text("No time limit. Audio is saved as you speak.", style = MaterialTheme.typography.bodySmall)
                 }
-                state.capture == "saving" -> {
-                    Text("Saving recording…", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                working != null -> ProcessingCard(vm, working)
-                state.processing -> {
-                    Text("Working on a saved recording", style = MaterialTheme.typography.titleLarge)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    TextButton(onClick = vm::stopProcessing, modifier = Modifier.heightIn(min = 48.dp)) { Text("Stop processing · keep audio") }
-                }
-                else -> {
-                    Text("Ready when you are", style = MaterialTheme.typography.titleLarge)
-                    Button(onClick = start, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("start-recording")) {
-                        WriterIcon("mic", tint = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(10.dp)); Text("Start dictation")
-                    }
-                    Text("Records here, with no text field to type into. The text is saved for you to copy.", style = MaterialTheme.typography.bodySmall)
-                }
+                WButton("Start dictation", start, Modifier.fillMaxWidth().heightIn(min = 52.dp), icon = "mic", tag = "start-recording")
             }
         }
     }
     if (cancel) ProtectedAlertDialog(onDismissRequest = { cancel = false },
         title = { Text("Stop this recording?") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Recording continues until you choose.")
-            TextButton(onClick = { cancel = false; vm.finish() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Stop & transcribe") }
-            TextButton(onClick = { cancel = false; vm.keepRecording() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("keep-recording")) { Text("Keep audio, insert nothing") }
-            TextButton(onClick = { cancel = false; vm.cancelRecording() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discard-recording")) {
-                Text("Discard recording", color = MaterialTheme.colorScheme.error)
-            }
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Recording continues until you choose.", style = W.type.body, color = c.text2)
+            WButton("Stop & transcribe", { cancel = false; vm.finish() }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary)
+            WButton("Keep audio, insert nothing", { cancel = false; vm.keepRecording() }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, tag = "keep-recording")
+            WButton("Discard recording", { cancel = false; vm.cancelRecording() }, Modifier.fillMaxWidth(), kind = ButtonKind.DangerSoft, tag = "discard-recording")
         } },
-        confirmButton = { Button(onClick = { cancel = false }) { Text("Continue recording") } })
+        confirmButton = { WButton("Continue recording", { cancel = false }) })
     // The dialog closes by itself if the recording ends meanwhile.
     if (cancel && state.capture != "recording") cancel = false
 }
@@ -142,27 +161,24 @@ import kotlinx.coroutines.delay
     LaunchedEffect(row.id) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
     val elapsed = view.elapsedNow(row.projectedAt, now)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stageWords(view.stage), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge)
-        elapsed?.let { Figures(formatClock(it), style = MaterialTheme.typography.titleMedium) }
+        Text(stageWords(view.stage), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = W.type.heading, color = W.colors.text)
+        elapsed?.let { Figures(formatClock(it), style = W.type.section, color = W.colors.text2) }
     }
     // Only a measured fraction is drawn as progress; otherwise the bar is indeterminate (D-8).
-    view.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
-    Text(listOfNotNull(row.pendingWhere ?: row.latest?.whereLabel(), "Your audio is saved on this phone").joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    view.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = W.colors.accent, trackColor = W.colors.surface3) } ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.colors.accent, trackColor = W.colors.surface3)
+    Text(listOfNotNull(row.pendingWhere ?: row.latest?.whereLabel(), "Your audio is saved on this phone").joinToString(" · "), style = W.type.small, color = W.colors.text2)
     StepList(view)
     val original = row.latest?.takeIf { view.stage == ProcessingStage.POLISHING }
     if (original != null) {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.padding(14.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Original · ready now", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SpokenText(original.dictionary ?: original.raw, maxLines = 6)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { copyToClipboard(context, "$PRODUCT_NAME original", original.dictionary ?: original.raw); vm.notify("Original copied.") },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("copy-original-now")) { WriterIcon("copy", tint = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(6.dp)); Text("Copy original") }
-                    TextButton(onClick = vm::stopProcessing, modifier = Modifier.heightIn(min = 48.dp)) { Text("Stop polishing · keep original") }
-                }
-            }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.card)).background(W.colors.surface).border(1.dp, W.colors.line, RoundedCornerShape(Corner.card)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Chip("Original · ready now", com.metrix.writer.ui.design.Tone.Accent)
+            SpokenText(original.dictionary ?: original.raw, maxLines = 6)
+            WButton("Copy original", { copyToClipboard(context, "$PRODUCT_NAME original", original.dictionary ?: original.raw); vm.notify("Original copied.") },
+                Modifier.fillMaxWidth(), icon = "copy", tag = "copy-original-now")
+            WButton("Stop polishing · keep original", vm::stopProcessing, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, icon = "stop")
         }
-    } else TextButton(onClick = vm::stopProcessing, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Stop processing, keep audio" }) { Text("Stop processing · keep audio") }
+    } else WButton("Stop processing · keep audio", vm::stopProcessing, Modifier.semantics { contentDescription = "Stop processing, keep audio" }, kind = ButtonKind.Secondary, small = true)
 }
 
 private val stepNames = linkedMapOf("queue" to "Waited to start", "preparation" to "Audio prepared", "model_load" to "Model loaded", "upload" to "Uploaded",
@@ -175,9 +191,9 @@ private val stepNames = linkedMapOf("queue" to "Waited to start", "preparation" 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
         steps.forEach { (name, ms) ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WriterIcon("check", Modifier.size(18.dp), MaterialTheme.colorScheme.primary)
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                Figures(seconds(ms), style = MaterialTheme.typography.bodySmall)
+                LineIcon("check", size = 16.dp, tint = W.colors.ok, stroke = 2.2f)
+                Text(name, Modifier.weight(1f), style = W.type.small, color = W.colors.text2)
+                Figures(seconds(ms), style = W.type.small, color = W.colors.text3)
             }
         }
     }
@@ -188,8 +204,8 @@ internal fun seconds(ms: Long) = if (ms < 60_000) "%.1f s".format(java.util.Loca
 @Composable private fun HomeLevel(level: () -> Float) {
     var samples by remember { mutableStateOf(List(28) { 0f }) }
     LaunchedEffect(Unit) { while (true) { samples = samples.drop(1) + (level() * 5f).coerceIn(0f, 1f); delay(60) } }
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(40.dp).semantics { contentDescription = "Live microphone level" }) {
+    val color = W.colors.accent
+    Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "Live microphone level" }) {
         val step = size.width / samples.size
         samples.forEachIndexed { i, value ->
             val h = 3.dp.toPx() + value * (size.height - 3.dp.toPx()); val x = step * (i + .5f)
@@ -198,26 +214,23 @@ internal fun seconds(ms: Long) = if (ms < 60_000) "%.1f s".format(java.util.Loca
     }
 }
 
-/** "On this phone · base · English" or "Cloud · Gemini · English", with the location in bold (D-10). */
-@Composable private fun EngineChip(choice: DictationChoice, open: () -> Unit) {
+/** "On this phone · base · English" or "Cloud · Gemini · English", as a row: label start, value end (D-10). */
+@Composable private fun EngineRow(choice: DictationChoice, open: () -> Unit) {
     val language = CompanionUi.languageName(choice.language())
     val (where, detail) = if (choice.isPhone()) "On this phone" to "${choice.model()} · $language"
         else DirectCloud.selectedProvider(LocalContext.current).let { "Cloud" to "${CloudProviders.get(it).name} · $language" }
-    AssistChip(onClick = open, label = { Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(where) }; append(" · $detail") }, maxLines = 2) },
-        leadingIcon = { WriterIcon(if (choice.isPhone()) "phone" else "cloud", Modifier.size(18.dp)) },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("home-engine").semantics { contentDescription = "Speech: $where, $detail. Change engine" })
+    LinkRow("Speech", "$where · $detail", open, Modifier.semantics { contentDescription = "Speech: $where, $detail. Change engine" }, tag = "home-engine")
 }
 
-/** What gets typed: "As spoken", "With my corrections" or "Polished · Cloud · wait 3 s". */
-@Composable private fun OutputChip(open: () -> Unit) {
+/** What gets typed: "As spoken", "With my corrections" or "Polished · wait 3 s". */
+@Composable private fun OutputRow(open: () -> Unit) {
     val prefs = CompanionPreferences(LocalContext.current)
     val label = when (prefs.delivery()) {
-        "cleaned" -> if (prefs.cleanup() == "off") "Polished · choose a model" else "Polished · Cloud · wait ${prefs.polishTimeoutMs() / 1000} s"
+        "cleaned" -> if (prefs.cleanup() == "off") "Polished · choose a model" else "Polished · wait ${prefs.polishTimeoutMs() / 1000} s"
         "dictionary" -> "With my corrections"
         else -> "As spoken"
     }
-    AssistChip(onClick = open, label = { Text(label, maxLines = 2) }, leadingIcon = { WriterIcon("insert", Modifier.size(18.dp)) },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("home-output").semantics { contentDescription = "Typed text: $label. Change polishing" })
+    LinkRow("Typed text", label, open, Modifier.semantics { contentDescription = "Typed text: $label. Change polishing" }, tag = "home-output")
 }
 
 /** Saved, not inserted (or unconfirmed): reason, preview and the next action, until handled. */
@@ -228,10 +241,9 @@ internal fun seconds(ms: Long) = if (ms < 60_000) "%.1f s".format(java.util.Loca
         if (unconfirmed) "Writer typed into a field but could not read it back. It may already be there, so check before copying."
         else deliveryReason(row.ledger?.reasonCode.orEmpty()) + " Nothing was typed.", Status.Warn, Modifier.testTag("home-attention")) {
         preview?.let { Box(Modifier.fillMaxWidth()) { SpokenText(it, maxLines = 2) } }
-        Button(onClick = { vm.copySaved(row.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy") }
-        if (!unconfirmed) TextButton(onClick = { vm.markHandled(row.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Mark handled") }
-        else TextButton(onClick = { vm.markHandled(row.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("It's there") }
-        TextButton(onClick = { navigate("History/${row.id}") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open") }
+        WButton("Copy", { vm.copySaved(row.id) }, icon = "copy", small = true)
+        WButton(if (unconfirmed) "It's there" else "Mark handled", { vm.markHandled(row.id) }, kind = ButtonKind.Secondary, small = true)
+        WButton("Open", { navigate("History/${row.id}") }, kind = ButtonKind.Ghost, small = true)
     }
 }
 
@@ -239,13 +251,15 @@ internal fun seconds(ms: Long) = if (ms < 60_000) "%.1f s".format(java.util.Loca
 @Composable private fun LastDictation(row: Dictation, copied: () -> Unit, open: () -> Unit) {
     val context = LocalContext.current
     val version = row.defaultVersion()
-    Surface(onClick = open, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("dictation-${row.id}")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val c = W.colors
+    Panel(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open).testTag("dictation-${row.id}"), padding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SpokenText(version?.text ?: row.rowTag().first, maxLines = 4)
-            val (line, status) = row.deliveryLine()
-            Text(line, style = MaterialTheme.typography.labelMedium, color = status.textColor())
-            if (version != null) Button(onClick = { copyToClipboard(context, "$PRODUCT_NAME ${version.label}", version.text); copied() }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Copy ${version.label} text" }) {
-                WriterIcon("copy", tint = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(6.dp)); Text("Copy")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val (line, status) = row.deliveryLine()
+                Text(line, style = W.type.caption, color = status.textColor(), modifier = Modifier.weight(1f), maxLines = 2)
+                if (version != null) WButton("Copy", { copyToClipboard(context, "$PRODUCT_NAME ${version.label}", version.text); copied() },
+                    Modifier.semantics { contentDescription = "Copy ${version.label} text" }, icon = "copy", small = true)
             }
         }
     }

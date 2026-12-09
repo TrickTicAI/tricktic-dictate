@@ -13,7 +13,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import com.metrix.writer.*
+import com.metrix.writer.ui.design.*
+import com.metrix.writer.ui.settings.hairlineAbove
 
 /** The maintainer's private build: signed APK self-updates from the private feed and sideload guidance. */
 internal object Distribution {
@@ -25,152 +33,109 @@ internal object Distribution {
 
     fun onVisible(context: Context) = AndroidUpdater.getInstance(context).checkOnLaunch()
 
+    /** A row inside the Permissions panel that explains Android's restricted-setting block. */
     @Composable fun InstallationHelp(open: (Intent) -> Unit) {
         val context = LocalContext.current
         var restricted by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { restricted = true }) { Text("Android won't let me enable insertion") }
+        SRow("Android won't let me enable insertion", Modifier.hairlineAbove().clickable(role = Role.Button) { restricted = true }, icon = "help", iconTint = W.colors.text2) { Chevron() }
         if (restricted) ProtectedAlertDialog(onDismissRequest = { restricted = false }, title = { Text("Allow a private installation") },
             text = { Text("If Samsung says Restricted setting, open $PRODUCT_NAME App info → ⋮ → Allow restricted settings. Return here and enable $PRODUCT_NAME · voice insertion. Only do this for the $PRODUCT_NAME app you installed and trust.") },
-            confirmButton = { TextButton(onClick = { restricted = false; open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Text("Open App info") } },
-            dismissButton = { TextButton(onClick = { restricted = false }) { Text("Cancel") } })
+            confirmButton = { WButton("Open App info", { restricted = false; open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) },
+            dismissButton = { WButton("Cancel", { restricted = false }, kind = ButtonKind.Ghost) })
     }
 
-    @Composable fun InstallationNote() {
-        Text("Private installation", style = MaterialTheme.typography.titleSmall)
-        Text("Updates arrive as signed $PRODUCT_NAME APKs directly from $PRODUCT_NAME without Google Play.", style = MaterialTheme.typography.bodyMedium)
-    }
-
-    @Composable fun UpdatesSection(vm: WriterViewModel, state: WriterState) {
+    /**
+     * About's version row with the update state at its end, then the one update action that fits the
+     * state. Updates arrive as signed $PRODUCT_NAME APKs directly, without Google Play.
+     */
+    @Composable fun VersionRows(vm: WriterViewModel, state: WriterState) {
         val context = LocalContext.current
+        val c = W.colors
         val updater = remember { AndroidUpdater.getInstance(vm.context) }
         val updateState by updater.state.collectAsState()
-        com.metrix.writer.ui.settings.SettingsSection("$PRODUCT_NAME updates") {
-            Text("Installed version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
-
-            val lastChecked = updateState.lastCheckedMs
-            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-            val lastCheckedText = if (lastChecked != null && lastChecked > 0) {
-                val formatted = java.text.SimpleDateFormat("MMM d, HH:mm", locale).format(java.util.Date(lastChecked))
-                "Last checked: $formatted"
-            } else {
-                "Updates check automatically on launch."
+        val lastChecked = updateState.lastCheckedMs
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+        val lastCheckedText = if (lastChecked != null && lastChecked > 0) "Last checked: ${java.text.SimpleDateFormat("MMM d, HH:mm", locale).format(java.util.Date(lastChecked))}"
+            else "Updates check automatically on launch."
+        val (status, tone) = when (val current = updateState) {
+            is UpdateState.Idle -> (if (current.message != null) "Checked" else "Up to date") to Tone.Ok
+            is UpdateState.Checking -> "Checking…" to Tone.Neutral
+            is UpdateState.Available -> "Update available" to Tone.Accent
+            is UpdateState.Downloading -> "Downloading" to Tone.Accent
+            is UpdateState.Downloaded -> "Ready to install" to Tone.Accent
+            is UpdateState.Installing -> "Installing" to Tone.Accent
+            is UpdateState.Error -> "Update failed" to Tone.Bad
+        }
+        Column(rememberSearchReveal("$PRODUCT_NAME updates", RoundedCornerShape(Corner.panel)).hairlineAbove().padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SRow("Version", description = lastCheckedText) {
+                RowValue("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", modifier = Modifier.weight(1f, fill = false))
+                Chip(status, tone, dot = true)
             }
-            Text(lastCheckedText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
             when (val current = updateState) {
                 is UpdateState.Idle -> {
-                    if (current.message != null) {
-                        Text(current.message, style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        Text("$PRODUCT_NAME is up to date.", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Button(onClick = { updater.checkForUpdate(isAutomatic = false) }) {
-                        Text("Check for updates")
-                    }
+                    current.message?.let { Text(it, style = W.type.small, color = c.text2) }
+                    WButton("Check for updates", { updater.checkForUpdate(isAutomatic = false) }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, icon = "refresh")
                 }
-                is UpdateState.Checking -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("Checking for updates…", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                is UpdateState.Checking -> Busy("Checking for updates…")
                 is UpdateState.Available -> {
-                    Text("Version ${current.info.version} (${current.info.versionCode}) is available", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Download size: ${(current.info.bytes + 1048575) / 1048576} MB", style = MaterialTheme.typography.bodySmall)
-                    if (current.info.notes.isNotBlank()) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        ) {
-                            Column(Modifier.padding(8.dp)) {
-                                Text("Release notes", style = MaterialTheme.typography.labelSmall)
-                                Text(current.info.notes, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { updater.downloadUpdate(current.info) }) {
-                            Text("Download update")
-                        }
-                        OutlinedButton(onClick = { updater.checkForUpdate(isAutomatic = false) }) {
-                            Text("Check again")
-                        }
+                    Text("Version ${current.info.version} (${current.info.versionCode}) is available", style = W.type.bodyStrong, color = c.accentText)
+                    Text("Download size: ${(current.info.bytes + 1048575) / 1048576} MB", style = W.type.small, color = c.text3)
+                    if (current.info.notes.isNotBlank()) Notes(current.info.notes)
+                    ButtonRow {
+                        WButton("Download update", { updater.downloadUpdate(current.info) }, Modifier.weight(1f), icon = "download")
+                        WButton("Check again", { updater.checkForUpdate(isAutomatic = false) }, Modifier.weight(1f), kind = ButtonKind.Secondary)
                     }
                 }
                 is UpdateState.Downloading -> {
-                    Text("Downloading update: ${current.percent}% (${current.downloadedBytes / 1048576} / ${(current.totalBytes + 1048575) / 1048576} MB)")
-                    LinearProgressIndicator(
-                        progress = { current.percent / 100f },
-                        modifier = Modifier.fillMaxWidth().height(8.dp)
-                    )
-                    OutlinedButton(onClick = { updater.cancelDownload() }) {
-                        Text("Cancel download")
-                    }
+                    Text("Downloading update: ${current.percent}% (${current.downloadedBytes / 1048576} / ${(current.totalBytes + 1048575) / 1048576} MB)", style = W.type.small, color = c.text2)
+                    LinearProgressIndicator(progress = { current.percent / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                        color = c.accent, trackColor = c.surface3)
+                    WButton("Cancel download", { updater.cancelDownload() }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary)
                 }
                 is UpdateState.Downloaded -> {
-                    Text("Update ${current.info.version} (${current.info.versionCode}) ready to install", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    if (current.info.notes.isNotBlank()) {
-                        Text(current.info.notes, style = MaterialTheme.typography.bodySmall)
-                    }
-
+                    Text("Update ${current.info.version} (${current.info.versionCode}) ready to install", style = W.type.bodyStrong, color = c.accentText)
+                    if (current.info.notes.isNotBlank()) Notes(current.info.notes)
                     var canInstall by remember(current.info.versionCode) { mutableStateOf(updater.canRequestPackageInstalls()) }
                     LifecycleResumeEffect(current.info.versionCode) {
                         canInstall = updater.canRequestPackageInstalls()
                         onPauseOrDispose {}
                     }
                     val isBusy = CaptureService.isActive() || state.processing
-
                     if (!canInstall) {
-                        Text("$PRODUCT_NAME needs permission to install updates on this phone.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = {
-                            context.startActivity(updater.createRequestInstallPermissionIntent())
-                        }) {
-                            Text("Allow update installation")
-                        }
+                        Text("$PRODUCT_NAME needs permission to install updates on this phone.", style = W.type.small, color = c.bad)
+                        WButton("Allow update installation", { context.startActivity(updater.createRequestInstallPermissionIntent()) }, Modifier.fillMaxWidth())
                     } else if (isBusy) {
-                        Text("Finish or stop recording before updating.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = {}, enabled = false) {
-                            Text("Install update")
-                        }
+                        Text("Finish or stop recording before updating.", style = W.type.small, color = c.text3)
+                        WButton("Install update", {}, Modifier.fillMaxWidth(), enabled = false)
                     } else {
-                        Button(onClick = {
-                            updater.installUpdate(current.info, current.apkFile)
-                        }) {
-                            Text("Install update")
-                        }
+                        WButton("Install update", { updater.installUpdate(current.info, current.apkFile) }, Modifier.fillMaxWidth(), icon = "download")
                     }
                 }
-                is UpdateState.Installing -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(
-                            if (current.pendingUserAction) "Confirm update in system prompt…" else "Starting update installation…",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
+                is UpdateState.Installing -> Busy(if (current.pendingUserAction) "Confirm update in system prompt…" else "Starting update installation…")
                 is UpdateState.Error -> {
-                    Text(current.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (current.info != null) {
-                            Button(onClick = { updater.downloadUpdate(current.info) }) {
-                                Text("Retry download")
-                            }
-                        }
-                        OutlinedButton(onClick = { updater.checkForUpdate(isAutomatic = false) }) {
-                            Text("Check again")
-                        }
+                    Text(current.message, style = W.type.small, color = c.bad)
+                    ButtonRow {
+                        if (current.info != null) WButton("Retry download", { updater.downloadUpdate(current.info) }, Modifier.weight(1f))
+                        WButton("Check again", { updater.checkForUpdate(isAutomatic = false) }, Modifier.weight(1f), kind = ButtonKind.Secondary)
                     }
                 }
+            }
+            Text("Private installation · signed updates come directly, without Google Play.", style = W.type.caption, color = c.text3)
+        }
+    }
+
+    @Composable private fun Busy(text: String) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = W.colors.accent)
+            Text(text, style = W.type.body, color = W.colors.text2)
+        }
+    }
+
+    @Composable private fun Notes(notes: String) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.field)).background(W.colors.surface3).padding(horizontal = 14.dp)) {
+            Collapsible("Release notes", null) {
+                Text(notes, style = W.type.small, color = W.colors.text2)
             }
         }
     }

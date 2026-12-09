@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -44,12 +45,12 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val tabs = listOf("Home", "History", "Settings")
+private val tabs = listOf("Home", "History", "Words", "Settings")
 
 /** The back stack an entry route opens: its tab, then the page. Old routes keep working (U-1: Words and Stats moved down). */
 internal fun initialStack(route: String): List<String> {
     val mapped = when (route) {
-        "Dictionary" -> "Settings/Words"
+        "Dictionary", "Settings/Words", "Settings/Dictionary" -> "Words"
         "Statistics" -> "History/Statistics"
         "History/Text to recover" -> "History/Needs attention"
         else -> route
@@ -57,6 +58,9 @@ internal fun initialStack(route: String): List<String> {
     val tab = mapped.substringBefore('/').takeIf { it in tabs } ?: "Home"
     return if ('/' in mapped && mapped.substringBefore('/') in tabs) listOf(tab, mapped) else listOf(tab)
 }
+
+/** The header title of a tab's first page. */
+private fun tabTitle(tab: String): String = when (tab) { "Home" -> PRODUCT_NAME; else -> tab }
 
 /** Top-bar title for a pushed route. */
 private fun routeTitle(route: String): String = com.metrix.writer.ui.settings.SettingsRoutes.title(route) ?: when (val page = route.substringAfter('/')) {
@@ -116,33 +120,43 @@ private fun routeTitle(route: String): String = com.metrix.writer.ui.settings.Se
         }
         val attention = state.records.count { it.attention() != null }
         CompositionLocalProvider(LocalInsertionReview provides reviewInsertion) {
+        val c = com.metrix.writer.ui.design.W.colors
         Scaffold(
-            topBar = { TopAppBar(title = { Text(if (stack.size > 1) routeTitle(stack.last()) else stack.first(), maxLines = 2) },
-                navigationIcon = { if (stack.size > 1) IconButton(onClick = { stack.removeAt(stack.lastIndex) }, modifier = Modifier.semantics { contentDescription = "Back" }) {
-                    WriterIcon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) "next" else "back")
-                } else Box(Modifier.padding(start = 20.dp, end = 10.dp)) { WriterIcon("wave", tint = MaterialTheme.colorScheme.primary) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
-            bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                tabs.forEach { tab -> NavigationBarItem(selected = stack.first() == tab, onClick = { stack.clear(); stack.add(tab) },
-                    icon = {
-                        if (tab == "History" && attention > 0) BadgedBox(badge = { Badge { Text("$attention") } }) { WriterIcon(tab, tint = if (stack.first() == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                        else WriterIcon(tab, tint = if (stack.first() == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    label = { Text(tab, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("nav-$tab").semantics { contentDescription = if (tab == "History" && attention > 0) "History, $attention need attention" else tab }) }
-            } }
+            containerColor = c.canvas,
+            topBar = {
+                Box(Modifier.fillMaxWidth().background(c.canvas).statusBarsPadding()) {
+                    com.metrix.writer.ui.design.PageHeader(
+                        title = if (stack.size > 1) routeTitle(stack.last()) else tabTitle(stack.first()),
+                        onBack = if (stack.size > 1) ({ stack.removeAt(stack.lastIndex) }) else null,
+                    )
+                }
+            },
+            bottomBar = {
+                fun tab(key: String, label: String, icon: String, badge: Int = 0) = com.metrix.writer.ui.design.TabItem(key, label, icon, badge, "nav-$key")
+                com.metrix.writer.ui.design.FloatingTabBar(
+                    start = listOf(tab("Home", "Home", "home"), tab("History", "History", "history", attention)),
+                    end = listOf(tab("Words", "Words", "book"), tab("Settings", "Settings", "settings")),
+                    selected = stack.first(), onSelect = { navigate(it) },
+                    centerLabel = if (recording) "Stop and transcribe" else "Start dictation",
+                    centerIcon = if (recording) "stop" else "mic", centerActive = recording,
+                    onCenter = { if (recording) vm.finish() else { if (stack.first() != "Home" || stack.size > 1) navigate("Home"); start() } },
+                    modifier = Modifier.navigationBarsPadding(),
+                )
+            },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-                state.message?.let { message -> Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        IconButton(onClick = { vm.notify(null) }, modifier = Modifier.semantics { contentDescription = "Dismiss message" }) { WriterIcon("close") }
+                state.message?.let { message ->
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.text)
+                        .padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, Modifier.weight(1f).padding(vertical = 12.dp), style = com.metrix.writer.ui.design.W.type.small, color = c.surface)
+                        com.metrix.writer.ui.design.IconCircle("x", "Dismiss message", { vm.notify(null) }, tint = c.surface)
                     }
-                } }
+                }
                 if (state.actionBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 NavDisplay(backStack = stack, onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }, entryProvider = { route ->
                     NavEntry(route) { when {
                         route == "Home" -> HomeScreen(vm, state, start, navigate)
+                        route == "Words" -> DictionaryScreen(vm, state.revision)
                         route == "History" -> HistoryScreen(vm, state, navigate, attentionOnly = false)
                         route == "History/Needs attention" -> HistoryScreen(vm, state, navigate, attentionOnly = true)
                         route == "History/Synced text" -> Account.TranscriptPage()
@@ -195,27 +209,24 @@ data class AppRequest(val route: String?, val copySession: String?, val serial: 
         .then(if (mark.value > 0f) Modifier.border(2.dp, color.copy(alpha = mark.value), shape) else Modifier)
 }
 @Composable internal fun Section(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(rememberSearchReveal(title, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-        }
+    Column(rememberSearchReveal(title, RoundedCornerShape(20.dp)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.metrix.writer.ui.design.GroupTitle(title)
+        subtitle?.let { com.metrix.writer.ui.design.Footnote(it) }
+        com.metrix.writer.ui.design.Panel(padding = PaddingValues(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
     }
 }
 @Composable internal fun SettingRow(title: String, subtitle: String, onClick: () -> Unit, icon: String = "Settings") {
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = rememberSearchReveal(title, MaterialTheme.shapes.medium)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            WriterIcon(icon, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            WriterIcon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) "back" else "next")
-        }
+    com.metrix.writer.ui.design.Panel(rememberSearchReveal(title, RoundedCornerShape(20.dp))) {
+        com.metrix.writer.ui.design.LinkRow(title, null, onClick, icon = com.metrix.writer.ui.design.crmIconName(icon), description = subtitle)
     }
 }
 @Composable internal fun EmptyState(title: String, text: String, icon: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        WriterIcon(icon, Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val c = com.metrix.writer.ui.design.W.colors
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentSoft), contentAlignment = Alignment.Center) {
+            com.metrix.writer.ui.design.LineIcon(com.metrix.writer.ui.design.crmIconName(icon), size = 28.dp, tint = c.accentText)
+        }
+        Text(title, style = com.metrix.writer.ui.design.W.type.section, color = c.text)
+        Text(text, style = com.metrix.writer.ui.design.W.type.small, color = c.text3)
     }
 }

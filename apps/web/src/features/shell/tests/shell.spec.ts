@@ -126,7 +126,7 @@ test('the cleanup pass lists every text model distinctly without squeezing its d
     json: {
       api_version: '1',
       data: [
-        choice('openai', 'gpt-4.1-mini', false), choice('openai', 'gpt-5.6-luna', false), choice('gemini', 'gemini-3.8-flash'),
+        choice('openai', 'gpt-6-luna', false), choice('openai', 'gpt-5.6-luna', false), choice('gemini', 'gemini-3.8-flash'),
         choice('grok', 'grok-4.6', false), choice('grok', 'grok-4.3', false), choice('openrouter', 'anthropic/claude-sonnet-5'),
         choice('openrouter', 'google/gemini-3.8-pro'),
       ],
@@ -136,7 +136,7 @@ test('the cleanup pass lists every text model distinctly without squeezing its d
   await page.goto('/?tab=home&settings=general'); await loginFixture(page);
   const picker = page.getByRole('combobox', { name: 'Cleanup model' });
   await expect(picker.locator('option')).toHaveText([
-    'Off', 'gpt-4.1-mini · OpenAI · key needed', 'gpt-5.6-luna · OpenAI · key needed', 'gemini-3.8-flash · Gemini',
+    'Off', 'gpt-6-luna · OpenAI · key needed', 'gpt-5.6-luna · OpenAI · key needed', 'gemini-3.8-flash · Gemini',
     'grok-4.6 · Grok · key needed', 'grok-4.3 · Grok · key needed', 'anthropic/claude-sonnet-5 · OpenRouter', 'google/gemini-3.8-pro · OpenRouter',
   ]);
   await picker.selectOption('openrouter/google/gemini-3.8-pro');

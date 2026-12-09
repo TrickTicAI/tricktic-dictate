@@ -90,7 +90,7 @@ class PortableAdapter(context: Context) {
     private fun model(provider: String, model: String) = JSONObject().put("provider", provider).put("model", model).takeIf { Contract.isModel(it) }
 
     /** Why [value] can't be used on this phone right now, or null when [apply] would use it. Reads only. */
-    fun unsupported(key: String, value: Any): String? = when (key) {
+    fun unsupported(key: String, incoming: Any): String? = current(key, incoming).let { value -> when (key) {
         "ui_language" -> "This phone's interface is in English."
         "dictation_mode" -> "Android has no Super or Command mode."
         "output_language" -> if ((value as JSONObject).getString("mode") == "preserve") null else "Android keeps the spoken language and doesn't translate."
@@ -109,6 +109,14 @@ class PortableAdapter(context: Context) {
             }
         }
         else -> null
+    } }
+
+    /** Another device may still name a model this phone retired; it is used as its replacement. */
+    private fun current(key: String, value: Any): Any = when {
+        key == "transcription_model" && value is JSONObject -> CloudProviders.currentSelection(value)
+        key == "cleanup" && value is JSONObject && value.optJSONObject("selection") != null ->
+            JSONObject(value.toString()).put("selection", CloudProviders.currentSelection(value.getJSONObject("selection")))
+        else -> value
     }
 
     private fun engineProblem(value: JSONObject): String? {
@@ -132,8 +140,9 @@ class PortableAdapter(context: Context) {
      * Applies a validated setting if this phone can use it now; otherwise changes nothing and
      * returns the reason. Callers store unapplied values in the shadow store.
      */
-    fun apply(key: String, value: Any): SettingOutcome {
-        unsupported(key, value)?.let { return SettingOutcome(false, it) }
+    fun apply(key: String, incoming: Any): SettingOutcome {
+        unsupported(key, incoming)?.let { return SettingOutcome(false, it) }
+        val value = current(key, incoming)
         when (key) {
             "output_language" -> Unit
             "input_language" -> DictationChoice(context).let { choice ->

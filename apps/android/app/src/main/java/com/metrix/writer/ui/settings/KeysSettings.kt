@@ -6,11 +6,16 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -20,6 +25,15 @@ import com.metrix.writer.ui.Page
 import com.metrix.writer.ui.ProtectedAlertDialog
 import com.metrix.writer.ui.WriterState
 import com.metrix.writer.ui.WriterViewModel
+import com.metrix.writer.ui.design.ButtonKind
+import com.metrix.writer.ui.design.ButtonRow
+import com.metrix.writer.ui.design.Chevron
+import com.metrix.writer.ui.design.Corner
+import com.metrix.writer.ui.design.Footnote
+import com.metrix.writer.ui.design.GroupTitle
+import com.metrix.writer.ui.design.Panel
+import com.metrix.writer.ui.design.SRow
+import com.metrix.writer.ui.design.WButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -66,14 +80,13 @@ internal object Keys {
         val missing = CloudProviders.all.firstOrNull { state(context, it) == DirectCloud.KeyState.Absent && CloudProviders.uses(context, it.id).isNotEmpty() }
         if (missing != null) return "${missing.name} key needed" to Tone.Attention
         val saved = CloudProviders.all.filter { state(context, it) != DirectCloud.KeyState.Absent }
-        if (saved.isEmpty()) return "Add a key for cloud speech or polishing" to Tone.Neutral
-        val count = if (saved.size == 1) "1 key saved" else "${saved.size} keys saved"
+        if (saved.isEmpty()) return "None" to Tone.Neutral
         val failed = saved.firstOrNull { state(context, it) == DirectCloud.KeyState.Failed }
         val unchecked = saved.firstOrNull { state(context, it) == DirectCloud.KeyState.Unchecked }
         return when {
-            failed != null -> "$count · ${failed.name} check failed" to Tone.Error
-            unchecked != null -> "$count · ${unchecked.name} not checked" to Tone.Attention
-            else -> "$count · all checked" to Tone.Neutral
+            failed != null -> "${failed.name} check failed" to Tone.Error
+            unchecked != null -> "${unchecked.name} not checked" to Tone.Attention
+            else -> (if (saved.size == 1) "1 saved" else "${saved.size} saved") to Tone.Neutral
         }
     }
 }
@@ -110,17 +123,19 @@ internal object PendingChoice {
 @Composable internal fun KeysPage(vm: WriterViewModel, state: WriterState, navigate: (String) -> Unit) {
     state.revision // Recompose after saves and checks; key state lives in preferences.
     Page {
-        PageIntro("Your own keys for cloud speech and polishing. Each is encrypted on this phone, excluded from backups and never shown again.")
-        SettingsGroup("Providers") {
+        SettingsGroup("Providers", footer = "Your own keys, encrypted on this phone, excluded from backups and never shown again.") {
             CloudProviders.all.forEach { provider ->
                 val key = Keys.state(vm.context, provider)
                 val uses = CloudProviders.uses(vm.context, provider.id)
-                NavRow(provider.name,
-                    (if (provider.transcribes) "Speech and polishing" else "Polishing only") + (if (uses.isEmpty()) "" else " · in use for ${uses.joinToString(" and ") { it.lowercase() }}"),
-                    { navigate("Settings/${SettingsRoutes.keyPage(provider)}") },
-                    tone = if (key == DirectCloud.KeyState.Absent && uses.isNotEmpty()) Tone.Attention else Tone.Neutral,
-                    tag = "key-${provider.id}",
-                    trailing = { StatusChip(Keys.label(key), Keys.tone(key)) })
+                val needed = key == DirectCloud.KeyState.Absent && uses.isNotEmpty()
+                SRow(provider.name, Modifier.hairlineAbove()
+                    .clickable(role = Role.Button) { navigate("Settings/${SettingsRoutes.keyPage(provider)}") }.testTag("key-${provider.id}"),
+                    description = if (uses.isEmpty()) (if (provider.transcribes) "Speech and polishing" else "Polishing only")
+                        else "In use for ${uses.joinToString(" and ") { it.lowercase() }}",
+                    icon = "key") {
+                    StatusChip(if (needed) "Needed" else Keys.label(key), if (needed) Tone.Attention else Keys.tone(key))
+                    Chevron()
+                }
             }
         }
     }
@@ -147,54 +162,64 @@ internal object PendingChoice {
     val configured = keyState != DirectCloud.KeyState.Absent
     val checkModel = CloudProviders.checkModel(context, provider.id)
     Page {
-        PageIntro(when {
+        SettingsGroup("Status", footer = when {
             uses.isNotEmpty() -> "${uses.joinToString(" and ")} use${if (uses.size == 1) "s" else ""} this key."
             provider.transcribes -> "Not in use yet. Add a key, then choose ${provider.name} for speech or polishing."
-            else -> "Not in use yet. ${provider.name} polishes text only; add a key, then choose it under Polishing."
-        })
-        SettingsGroup("Status") {
-            InfoRow(if (configured) "Key saved" else "No key saved",
-                if (configured) cloud.accessStatus() else "Paste your own ${provider.name} key below.", Keys.tone(keyState))
-        }
-        SettingsGroup(if (configured) "Replace key" else "Add your key", footer = "Encrypted on this phone, excluded from backups and never shown again.") {
-            GroupBlock {
-                OutlinedTextField(key, { key = it }, label = { Text("Paste API key") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth().testTag("key-input"), enabled = !state.actionBusy)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                        if (text.isEmpty()) vm.notify("The clipboard has no text to paste.") else key = text
-                    }, enabled = !state.actionBusy, modifier = Modifier.testTag("key-paste")) { Text("Paste") }
-                    if (provider.keyUrl.isNotEmpty()) TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.keyUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }) { Text("Get a key") }
-                }
-                Button(onClick = {
-                    val candidate = key; key = ""
-                    vm.action {
-                        cloud.saveKey(candidate)
-                        val applied = PendingChoice.applyAfterKey(context, provider.id)
-                        val model = CloudProviders.checkModel(context, provider.id)
-                        try {
-                            cloud.checkAccess(model)
-                            vm.notify("${provider.name} key saved and working with ${CloudProviders.modelName(provider.id, model)}." + (applied?.let { " $it" } ?: ""))
-                        } catch (error: Exception) {
-                            vm.notify("${provider.name} key saved, but the check failed: ${GeminiClient.explain(error)}", true)
-                        }
-                    }
-                }, enabled = key.isNotBlank() && !state.actionBusy, modifier = Modifier.fillMaxWidth().testTag("key-save")) { Text("Save and check") }
-                TextButton(onClick = { importKey.launch(arrayOf("text/plain", "application/octet-stream")) }, enabled = !state.actionBusy) { Text("Import key from file…") }
+            else -> "Not in use yet. ${provider.name} polishes text only."
+        }) {
+            SRow(if (configured) "Key saved" else "No key saved", Modifier.hairlineAbove(),
+                description = if (configured) cloud.accessStatus() else null, icon = "key") {
+                StatusChip(Keys.label(keyState), Keys.tone(keyState))
             }
         }
-        if (configured) SettingsGroup("Saved key") {
-            ActionRow("Check key", {
-                vm.action { cloud.checkAccess(checkModel); vm.notify("${provider.name} key works with ${CloudProviders.modelName(provider.id, checkModel)}.") }
-            }, value = "Checks access to ${CloudProviders.modelName(provider.id, checkModel)}. A dictation is the final test.",
-                enabled = !state.actionBusy, tag = "key-check")
-            ActionRow("Remove key…", { forget = true }, danger = true, enabled = !state.actionBusy, tag = "key-remove")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupTitle(if (configured) "Replace key" else "Add your key")
+            Panel(padding = PaddingValues(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(key, { key = it }, label = { Text("Paste API key") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(Corner.field), colors = writerFieldColors(),
+                        modifier = Modifier.fillMaxWidth().testTag("key-input"), enabled = !state.actionBusy)
+                    ButtonRow {
+                        WButton("Paste", {
+                            val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+                            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                            if (text.isEmpty()) vm.notify("The clipboard has no text to paste.") else key = text
+                        }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = "copy", small = true, enabled = !state.actionBusy, tag = "key-paste")
+                        if (provider.keyUrl.isNotEmpty()) WButton("Get a key", {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.keyUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = "external", small = true)
+                    }
+                    WButton("Save and check", {
+                        val candidate = key; key = ""
+                        vm.action {
+                            cloud.saveKey(candidate)
+                            val applied = PendingChoice.applyAfterKey(context, provider.id)
+                            val model = CloudProviders.checkModel(context, provider.id)
+                            try {
+                                cloud.checkAccess(model)
+                                vm.notify("${provider.name} key saved and working with ${CloudProviders.modelName(provider.id, model)}." + (applied?.let { " $it" } ?: ""))
+                            } catch (error: Exception) {
+                                vm.notify("${provider.name} key saved, but the check failed: ${GeminiClient.explain(error)}", true)
+                            }
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = key.isNotBlank() && !state.actionBusy, tag = "key-save")
+                    WButton("Import key from file…", { importKey.launch(arrayOf("text/plain", "application/octet-stream")) },
+                        Modifier.align(Alignment.CenterHorizontally), kind = ButtonKind.Ghost, small = true, icon = "upload", enabled = !state.actionBusy)
+                }
+            }
+            Footnote("Encrypted on this phone, excluded from backups and never shown again.")
+        }
+        if (configured) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GroupTitle("Saved key")
+            ButtonRow {
+                WButton("Check key", {
+                    vm.action { cloud.checkAccess(checkModel); vm.notify("${provider.name} key works with ${CloudProviders.modelName(provider.id, checkModel)}.") }
+                }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = "check", enabled = !state.actionBusy, tag = "key-check")
+                WButton("Remove key…", { forget = true }, Modifier.weight(1f), kind = ButtonKind.DangerSoft, icon = "trash", enabled = !state.actionBusy, tag = "key-remove")
+            }
+            Footnote("Check uses ${CloudProviders.modelName(provider.id, checkModel)}. A dictation is the final test.")
         }
     }
     if (forget) ProtectedAlertDialog(onDismissRequest = { forget = false }, title = { Text("Remove ${provider.name} key?") },
@@ -202,7 +227,7 @@ internal object PendingChoice {
             if (uses.isNotEmpty()) append("${uses.joinToString(" and ")} will stop working until you add a key again. ")
             append("Earlier key revisions are removed too, so pending requests using them need a new attempt. Audio and transcripts stay saved.")
         }) },
-        confirmButton = { TextButton(onClick = { forget = false; vm.action { cloud.forget(); vm.notify("${provider.name} key removed.") } },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove key") } },
-        dismissButton = { TextButton(onClick = { forget = false }) { Text("Cancel") } })
+        confirmButton = { WButton("Remove key", { forget = false; vm.action { cloud.forget(); vm.notify("${provider.name} key removed.") } },
+            kind = ButtonKind.Danger, small = true) },
+        dismissButton = { WButton("Cancel", { forget = false }, kind = ButtonKind.Ghost, small = true) })
 }

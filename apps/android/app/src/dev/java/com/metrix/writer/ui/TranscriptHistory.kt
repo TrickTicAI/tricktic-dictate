@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.util.AtomicFile
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -13,7 +15,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.metrix.writer.ui.design.*
 import com.metrix.writer.account.AuthState
 import com.metrix.writer.sync.TranscriptStore
 import com.metrix.writer.sync.TranscriptSync
@@ -32,14 +38,16 @@ import java.io.File
     var understood by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val c = W.colors
     Section("Transcript sync", "Separate from settings and dictionary. Signing in never uploads History.") {
-        Text("Text only: original wording, corrections, polishing and your edits. Audio, saved keys and retry requests stay on this phone.")
-        Text("Firebase storage is encrypted in transit and at rest, but service administrators can read it. It is not end-to-end encrypted.")
-        if (!engine.uploadsAllowed) Text("Transcript uploads are disabled in this build.", modifier = Modifier.testTag("transcripts-privacy-hold"))
+        Text("Text only: original wording, corrections, polishing and your edits. Audio, saved keys and retry requests stay on this phone.", style = W.type.small, color = c.text2)
+        Text("Firebase storage is encrypted in transit and at rest, but service administrators can read it. It is not end-to-end encrypted.", style = W.type.small, color = c.text2)
+        if (!engine.uploadsAllowed) Text("Transcript uploads are disabled in this build.", style = W.type.small, color = c.warn, modifier = Modifier.testTag("transcripts-privacy-hold"))
         if (!status.enabled) {
-            Row { RadioButton(mode == "future_only", { mode = "future_only" }); Text("Only future recordings", Modifier.padding(top = 12.dp)) }
-            Row { RadioButton(mode == "include_existing", { mode = "include_existing" }); Text("Include existing history on this phone", Modifier.padding(top = 12.dp)) }
-            Row { Checkbox(understood, { understood = it }, modifier = Modifier.testTag("transcripts-consent")); Text("I agree to store transcript text with my account.", Modifier.padding(top = 12.dp)) }
+            Segmented("History to sync", listOf("future_only", "include_existing"), mode,
+                { if (it == "future_only") "Only future recordings" else "Include existing history on this phone" }, { mode = it })
+            SRow("I agree to store transcript text with my account.",
+                Modifier.toggleable(understood, role = Role.Checkbox) { understood = it }.testTag("transcripts-consent")) { Check(understood) }
         }
         fun act(block: suspend () -> Unit) {
             busy = true; message = null
@@ -49,15 +57,16 @@ import java.io.File
             }
         }
         if (status.enabled) {
-            Text("Transcript sync is on. ${status.pending} changes waiting.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ act { engine.runOnce() } }, enabled = !busy) { Text("Sync text now") }
-                TextButton({ act { engine.disable(); engine.runOnce() } }, enabled = !busy) { Text("Turn off transcript sync") }
+            SRow("Transcript sync is on", description = "${status.pending} changes waiting") { StatusPill("On", Status.Ok) }
+            ButtonRow {
+                WButton("Sync text now", { act { engine.runOnce() } }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = "refresh", enabled = !busy)
+                WButton("Turn off", { act { engine.disable(); engine.runOnce() } }, Modifier.weight(1f).semantics { contentDescription = "Turn off transcript sync" },
+                    kind = ButtonKind.DangerSoft, enabled = !busy)
             }
-        } else Button({ act { engine.enable(mode); engine.runOnce() } }, enabled = understood && engine.uploadsAllowed && !busy,
-            modifier = Modifier.testTag("transcripts-enable")) { Text("Turn on transcript sync") }
-        Text("Turning off stops new transfers. Already uploaded text remains in your account; use Delete cloud data to remove it.", style = MaterialTheme.typography.bodySmall)
-        (message ?: status.problem?.let(::transcriptProblem))?.let { Text(it) }
+        } else WButton("Turn on transcript sync", { act { engine.enable(mode); engine.runOnce() } }, Modifier.fillMaxWidth(),
+            enabled = understood && engine.uploadsAllowed && !busy, tag = "transcripts-enable")
+        Text("Turning off stops new transfers. Uploaded text stays in your account until you use Delete cloud data.", style = W.type.caption, color = c.text3)
+        (message ?: status.problem?.let(::transcriptProblem))?.let { Notice(it, null, Status.Warn) }
     }
 }
 
@@ -86,34 +95,35 @@ private fun transcriptProblem(kind: String) = when (kind) {
     var deleteKept by remember { mutableStateOf<String?>(null) }
     val accountRows = if (status.account == snapshot.account) status.records else emptyList()
     val rows = (accountRows + kept).distinctBy { it.getString("id") }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Text-only copies. Audio is not downloaded; playback, transcription retry and automatic insertion are unavailable.", modifier = Modifier.testTag("transcripts-no-audio"))
-        if (snapshot.state == AuthState.GUEST && kept.isEmpty()) Text("Sign in to see this account’s copies. Your local recordings remain in History.")
-        OutlinedTextField(query, { query = it }, label = { Text("Search synced text") }, modifier = Modifier.fillMaxWidth())
-        notice?.let { Text(it) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (status.next != null) item { TextButton({ scope.launch { withContext(Dispatchers.IO) { engine.loadMore() } } }) { Text("Load more text copies") } }
-            if (rows.isEmpty()) item { Text("No synced text on this phone yet.") }
+    val c = W.colors
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Footnote("Text-only copies. Audio is not downloaded; playback, transcription retry and automatic insertion are unavailable.", Modifier.testTag("transcripts-no-audio"))
+        if (snapshot.state == AuthState.GUEST && kept.isEmpty()) Footnote("Sign in to see this account’s copies. Your local recordings remain in History.")
+        SearchField(query, { query = it }, "Search synced text")
+        notice?.let { Notice(it, null, Status.Warn) }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (status.next != null) item { WButton("Load more text copies", { scope.launch { withContext(Dispatchers.IO) { engine.loadMore() } } }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary) }
+            if (rows.isEmpty()) item { EmptyState("No synced text yet", "Text copies from your account appear here.", "cloud") }
             items(rows.filter { it.getJSONObject("content").getJSONObject("data").getString("text").contains(query, true) }, key = { it.getString("id") }) { record ->
                 val id = record.getString("id"); val data = record.getJSONObject("content").getJSONObject("data")
                 val value = data.getString("text")
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(when(data.getString("kind")) { "original" -> "Original wording"; "corrected" -> "Corrected wording"; "cleaned" -> "Polished wording"; else -> "Edited version" }, style = MaterialTheme.typography.titleSmall)
-                    Text(value)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton({ context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Transcript", value)) }) { Text("Copy") }
+                Panel(padding = PaddingValues(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip(when(data.getString("kind")) { "original" -> "Original wording"; "corrected" -> "Corrected wording"; "cleaned" -> "Polished wording"; else -> "Edited version" }, Tone.Accent)
+                    SpokenText(value)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WButton("Copy", { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Transcript", value)) }, icon = "copy")
                         if (accountRows.any { it.getString("id") == id }) {
-                            TextButton({ editing = id; text = value }) { Text("Save an edit") }
-                            TextButton({ deleting = id }) { Text("Delete") }
-                        } else TextButton({ deleteKept = id }) { Text("Delete local copy") }
+                            WButton("Save an edit", { editing = id; text = value }, kind = ButtonKind.Secondary)
+                            WButton("Delete", { deleting = id }, kind = ButtonKind.DangerSoft)
+                        } else WButton("Delete local copy", { deleteKept = id }, kind = ButtonKind.DangerSoft)
                     }
                 } }
             }
         }
     }
-    deleteKept?.let { id -> ProtectedAlertDialog(onDismissRequest = { deleteKept = null }, title = { Text("Delete the kept copy?") },
-        text = { Text("Removes this text and its versions from this phone. Your account and recorded audio are unchanged.") },
-        confirmButton = { TextButton({
+    deleteKept?.let { id -> ProtectedAlertDialog(onDismissRequest = { deleteKept = null }, title = { Text("Delete the kept copy?", style = W.type.heading, color = c.text) },
+        text = { Text("Removes this text and its versions from this phone. Your account and recorded audio are unchanged.", style = W.type.body, color = c.text2) },
+        confirmButton = { WButton("Delete local copy", {
             synchronized(TranscriptStore.LOCK) {
                 val file = AtomicFile(File(context.filesDir, "kept-transcripts.json"))
                 val all = TranscriptStore.read(file) ?: org.json.JSONObject()
@@ -122,13 +132,15 @@ private fun transcriptProblem(kind: String) = when (kind) {
                 TranscriptStore.write(file, all); kept = all.objects().values.toList()
             }
             deleteKept = null
-        }) { Text("Delete local copy") } }, dismissButton = { TextButton({ deleteKept = null }) { Text("Cancel") } }) }
-    editing?.let { id -> ProtectedAlertDialog(onDismissRequest = { editing = null }, title = { Text("Save a separate edited version") },
-        text = { OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton({ scope.launch { try { withContext(Dispatchers.IO) { engine.edit(id, text); engine.runOnce() }; editing = null } catch (_: Exception) { notice = "Could not save this edit." } } }) { Text("Save version") } },
-        dismissButton = { TextButton({ editing = null }) { Text("Cancel") } }) }
-    deleting?.let { id -> ProtectedAlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this text?") },
-        text = { Text("When sync is on, deletion also reaches your account. Deleting an original removes all its synced versions. Local recorded audio is kept.") },
-        confirmButton = { TextButton({ scope.launch { try { withContext(Dispatchers.IO) { engine.delete(id); engine.runOnce() }; deleting = null } catch (_: Exception) { notice = "Could not save this deletion." } } }) { Text("Delete text") } },
-        dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } }) }
+        }, kind = ButtonKind.Danger) }, dismissButton = { WButton("Cancel", { deleteKept = null }, kind = ButtonKind.Ghost) }) }
+    editing?.let { id -> ProtectedAlertDialog(onDismissRequest = { editing = null }, title = { Text("Save a separate edited version", style = W.type.heading, color = c.text) },
+        text = { OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Corner.field), textStyle = W.type.body,
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.lineStrong, focusedContainerColor = c.surface,
+                unfocusedContainerColor = c.surface, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.accent)) },
+        confirmButton = { WButton("Save version", { scope.launch { try { withContext(Dispatchers.IO) { engine.edit(id, text); engine.runOnce() }; editing = null } catch (_: Exception) { notice = "Could not save this edit." } } }) },
+        dismissButton = { WButton("Cancel", { editing = null }, kind = ButtonKind.Ghost) }) }
+    deleting?.let { id -> ProtectedAlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this text?", style = W.type.heading, color = c.text) },
+        text = { Text("When sync is on, deletion also reaches your account. Deleting an original removes all its synced versions. Local recorded audio is kept.", style = W.type.body, color = c.text2) },
+        confirmButton = { WButton("Delete text", { scope.launch { try { withContext(Dispatchers.IO) { engine.delete(id); engine.runOnce() }; deleting = null } catch (_: Exception) { notice = "Could not save this deletion." } } }, kind = ButtonKind.Danger) },
+        dismissButton = { WButton("Cancel", { deleting = null }, kind = ButtonKind.Ghost) }) }
 }

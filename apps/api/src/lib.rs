@@ -55,8 +55,8 @@ pub fn app(_configuration: ProviderConfiguration, web_dist: PathBuf) -> Router {
             let info = provider.info();
             let mut runtime = serde_json::Value::Null;
             let (name, models) = match info.id {
-                transcription::ProviderId::Openai => ("OpenAI", vec!["gpt-transcribe".to_owned(), "gpt-4o-transcribe".into(), "gpt-4o-mini-transcribe".into(), "whisper-1".into()]),
-                transcription::ProviderId::Gemini => ("Gemini", vec!["gemini-3.8-flash".to_owned()]),
+                transcription::ProviderId::Openai => ("OpenAI", vec!["gpt-transcribe".to_owned()]),
+                transcription::ProviderId::Gemini => ("Gemini", vec!["gemini-3.8-flash".to_owned(), "gemini-3.5-transcribe".into()]),
                 transcription::ProviderId::Grok => ("Grok", vec!["grok-voice-transcribe-2.0".to_owned()]),
                 transcription::ProviderId::Openrouter => ("OpenRouter", vec![]),
                 transcription::ProviderId::Local => {

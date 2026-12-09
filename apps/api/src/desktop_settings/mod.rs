@@ -244,6 +244,14 @@ impl Setup {
             Ok(bytes) => serde_json::from_slice::<Envelope<Settings>>(&bytes)
                 .ok()
                 .map(|e| e.data)
+                // A retired model moves to its replacement first: the catalog no
+                // longer lists it, so the check below would drop every saved
+                // setting with it. The file keeps the old id until the next save
+                // and is migrated the same way on each start until then.
+                .map(|mut s| {
+                    s.transcription.migrate_models();
+                    s
+                })
                 .filter(|s| language::validate_capabilities(&s.transcription).is_ok()),
             Err(_) => None,
         };
@@ -403,16 +411,11 @@ impl Setup {
             })
             .collect();
         let cloud = [
+            (ProviderId::Openai, vec!["gpt-transcribe"]),
             (
-                ProviderId::Openai,
-                vec![
-                    "gpt-transcribe",
-                    "gpt-4o-transcribe",
-                    "gpt-4o-mini-transcribe",
-                    "whisper-1",
-                ],
+                ProviderId::Gemini,
+                vec!["gemini-3.8-flash", "gemini-3.5-transcribe"],
             ),
-            (ProviderId::Gemini, vec!["gemini-3.8-flash"]),
             (ProviderId::Grok, vec!["grok-voice-transcribe-2.0"]),
             // A key row with no speech model: the key is set and checked here,
             // but OpenRouter only serves text processing.

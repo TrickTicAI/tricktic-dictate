@@ -25,6 +25,8 @@ const OPENAI_FILE_LIMIT: u64 = 25_000_000;
 const XAI_FILE_LIMIT: u64 = 500_000_000;
 const GEMINI_REQUEST_LIMIT: usize = 20_000_000;
 const GEMINI_FILE_LIMIT: u64 = 2_000_000_000;
+/// Gemini 3.5 Transcribe's documented per-request audio limit.
+const GEMINI_TRANSCRIBE_MAX_MS: u64 = 60 * 60 * 1000;
 const RESPONSE_LIMIT: usize = 4_000_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 
@@ -323,24 +325,13 @@ impl CloudProvider {
                     .part("file", part)
                     .text("model", options.selection.model.clone())
                     .text("response_format", "json");
-                if options.selection.model == "gpt-transcribe" {
-                    for language in languages(&options.input_language) {
-                        form = form.text("languages[]", *language);
-                    }
-                    for hint in &options.vocabulary.hints {
-                        form = form.text("keywords[]", hint.clone());
-                    }
-                } else if !matches!(options.input_language, InputLanguage::Mixed) {
-                    form = form.text("language", languages(&options.input_language)[0]);
+                for language in languages(&options.input_language) {
+                    form = form.text("languages[]", *language);
                 }
-                // Whisper prompts are vocabulary context, not reliable instructions.
-                if options.selection.model == "whisper-1" {
-                    if !options.vocabulary.hints.is_empty() {
-                        form = form.text("prompt", options.vocabulary.hints.join(", "));
-                    }
-                } else {
-                    form = form.text("prompt", preservation_prompt(options));
+                for hint in &options.vocabulary.hints {
+                    form = form.text("keywords[]", hint.clone());
                 }
+                form = form.text("prompt", preservation_prompt(options));
                 client
                     .post(format!("{}/audio/transcriptions", self.endpoint))
                     .header("authorization", credential.clone())
@@ -508,11 +499,13 @@ fn validate(
     options: &TranscriptionOptions,
 ) -> Result<AudioFormat, ApiError> {
     let supported = match (id, &options.selection.provider) {
-        (ProviderId::Openai, ProviderId::Openai) => matches!(
+        // gpt-live-transcribe is not offered: OpenAI serves it only through
+        // Realtime transcription sessions, and the upload endpoint answers 404.
+        (ProviderId::Openai, ProviderId::Openai) => options.selection.model == "gpt-transcribe",
+        (ProviderId::Gemini, ProviderId::Gemini) => matches!(
             options.selection.model.as_str(),
-            "gpt-transcribe" | "gpt-4o-transcribe" | "gpt-4o-mini-transcribe" | "whisper-1"
+            upload::GEMINI_TRANSCRIBE | "gemini-3.8-flash"
         ),
-        (ProviderId::Gemini, ProviderId::Gemini) => options.selection.model == "gemini-3.8-flash",
         (ProviderId::Grok, ProviderId::Grok) => {
             options.selection.model == "grok-voice-transcribe-2.0"
         }
@@ -520,6 +513,17 @@ fn validate(
     };
     if !supported {
         return Err(unsupported_model());
+    }
+    // Gemini 3.5 Transcribe stops at one hour and still reports success, so
+    // a longer recording would lose its end without an error.
+    if options.selection.model == upload::GEMINI_TRANSCRIBE
+        && audio.metadata.duration_ms > GEMINI_TRANSCRIBE_MAX_MS
+    {
+        return Err(error(
+            ErrorCode::UnsupportedCapability,
+            "Gemini 3.5 Transcribe handles up to one hour of audio. Choose another model for this recording; the audio is saved.",
+            false,
+        ));
     }
     if !matches!(options.output_language, OutputLanguage::Preserve {}) {
         return Err(error(
@@ -767,8 +771,10 @@ fn gemini_text(value: &Value) -> Result<String, ApiError> {
         if part.get("thought").and_then(Value::as_bool) == Some(true) {
             continue;
         }
+        // Gemini 3.5 Transcribe answers in an audioTranscription part.
         let text = part
             .get("text")
+            .or_else(|| part.pointer("/audioTranscription/text"))
             .and_then(Value::as_str)
             .ok_or_else(invalid_response)?;
         output.push_str(text);

@@ -26,7 +26,7 @@ function view(): View {
 
 async function route(page: Page, state: { current: View; actions: string[] }, configured = { openai: true, gemini: false, grok: false }, extra: object[] = []) {
   await page.route('**/api/v1/modes/providers', r => r.fulfill({ json: { api_version: '1', data: [
-    { selection: { provider: 'openai', model: 'gpt-4.1-mini' }, configured: configured.openai, execution_location: 'cloud' },
+    { selection: { provider: 'openai', model: 'gpt-6-luna' }, configured: configured.openai, execution_location: 'cloud' },
     { selection: { provider: 'openai', model: 'gpt-5.6-luna' }, configured: configured.openai, execution_location: 'cloud' },
     { selection: { provider: 'gemini', model: 'gemini-3.8-flash' }, configured: configured.gemini, execution_location: 'cloud' },
     { selection: { provider: 'grok', model: 'grok-4.6' }, configured: configured.grok, execution_location: 'cloud' },
@@ -141,7 +141,7 @@ test('cloud text providers carry the provider’s own answer, and the key is set
 
   const openai = page.getByRole('listitem', { name: 'OpenAI text model' });
   await expect(openai).toHaveCount(1);
-  await expect(openai).toContainText('gpt-4.1-mini');
+  await expect(openai).toContainText('gpt-6-luna');
   await expect(openai).toContainText('gpt-5.6-luna');
   await expect(openai).toContainText('Key stored');
   await expect(openai).toContainText('Connected');

@@ -211,14 +211,14 @@ class WriterUiTest {
             prefs.save("gemini/gemini-3.8-flash", "cleaned"); prefs.saveReliability("off", 1000L, 3000L)
             tab("Settings"); compose.onNodeWithTag("settings-polishing").performScrollTo().performClick()
             compose.onNodeWithTag("polishing-fallback").performScrollTo().performClick()
-            compose.onNodeWithTag("fallback-openai-gpt-4.1-mini").performScrollTo().performClick()
-            compose.waitUntil(5000) { prefs.fallbackCleanup() == "openai/gpt-4.1-mini" }
+            compose.onNodeWithTag("fallback-openai-gpt-6-luna").performScrollTo().performClick()
+            compose.waitUntil(5000) { prefs.fallbackCleanup() == "openai/gpt-6-luna" }
             compose.onNodeWithTag("polishing-check-fallback").performScrollTo().assertIsNotEnabled()
             compose.onNodeWithText("5s", useUnmergedTree = true).performScrollTo().performClick()
             compose.waitUntil(5000) { prefs.polishTimeoutMs() == 5000L }
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("polishing-fallback").performScrollTo().assertIsDisplayed()
-            Assert.assertEquals("openai/gpt-4.1-mini", prefs.fallbackCleanup())
+            Assert.assertEquals("openai/gpt-6-luna", prefs.fallbackCleanup())
             Assert.assertEquals(5000L, prefs.polishTimeoutMs())
             proof("polishing-reliability")
         } finally {

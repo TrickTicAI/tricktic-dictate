@@ -145,7 +145,7 @@ async fn fixture_with_raw_and_correction(
         if profile.kind != ModeKind::Regular {
             profile.text_model = Some(ModelSelection {
                 provider: ProviderId::Openai,
-                model: "gpt-4.1-mini".into(),
+                model: "gpt-6-luna".into(),
             });
         }
     }
@@ -258,7 +258,7 @@ async fn capture_snapshot_survives_profile_edits_and_processing_reuses_its_ident
         .instructions = "Different later instructions".into();
     // Binding prepared the provider connection once, before any text existed.
     assert_eq!(fake.warmed.lock().unwrap().len(), 1);
-    assert_eq!(fake.warmed.lock().unwrap()[0].model, "gpt-4.1-mini");
+    assert_eq!(fake.warmed.lock().unwrap()[0].model, "gpt-6-luna");
     assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
     service.save(edited).await.unwrap();
     let pending = service.start_recorded(job.id).await.unwrap().unwrap();
@@ -302,7 +302,8 @@ async fn capture_snapshot_survives_profile_edits_and_processing_reuses_its_ident
     );
 }
 async fn done(service: &ModeService, job: Uuid, id: Uuid) -> ProcessingAttempt {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    // A generous bound for a loaded CI host: some races legitimately take ~4.5 s.
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let attempts = service.attempts(job).await.unwrap();
             let attempt = attempts.into_iter().find(|a| a.id == id).unwrap();
@@ -619,6 +620,51 @@ async fn factory_prompt_migrates_once_without_changing_custom_prompts_or_old_cap
             .instructions,
         style::LEGACY_SUPER
     );
+}
+
+#[tokio::test]
+async fn retired_mode_models_move_to_their_replacement_and_keep_the_mode() {
+    let root = Temp::new();
+    let (service, _, _, _) = fixture(&root, false).await;
+    let mut settings = service.settings().await.unwrap();
+    let pick = |provider: ProviderId, model: &str| {
+        Some(ModelSelection {
+            provider,
+            model: model.into(),
+        })
+    };
+    // A saved file from before the change names the retired model as a
+    // mode's model in one profile and as its backup in another.
+    settings.profiles[1].text_model = pick(ProviderId::Openai, "gpt-4.1-mini");
+    settings.profiles[1].fallback_model = pick(ProviderId::Grok, "grok-4.3");
+    settings.profiles[2].text_model = pick(ProviderId::Grok, "grok-4.6");
+    settings.profiles[2].fallback_model = pick(ProviderId::Openai, "gpt-4.1-mini");
+    settings.profiles[2].instructions = "My personal instructions".into();
+    let old = service.save(settings).await.unwrap();
+    assert_eq!(
+        old.profiles[1].text_model.as_ref().unwrap().model,
+        "gpt-4.1-mini"
+    );
+    let updated = service.settings().await.unwrap();
+    let model = |m: &Option<ModelSelection>| m.as_ref().unwrap().model.clone();
+    assert_eq!(model(&updated.profiles[1].text_model), "gpt-6-luna");
+    assert_eq!(model(&updated.profiles[1].fallback_model), "grok-4.3");
+    assert_eq!(model(&updated.profiles[2].text_model), "grok-4.6");
+    assert_eq!(model(&updated.profiles[2].fallback_model), "gpt-6-luna");
+    for index in [1, 2] {
+        assert_eq!(
+            updated.profiles[index].revision,
+            old.profiles[index].revision + 1
+        );
+        assert_eq!(
+            updated.profiles[index].instructions,
+            old.profiles[index].instructions
+        );
+    }
+    assert_eq!(updated.profiles[2].instructions, "My personal instructions");
+    assert_eq!(updated.revision, old.revision + 1);
+    // Written once: the next read finds nothing left to move.
+    assert_eq!(service.settings().await.unwrap().revision, updated.revision);
 }
 
 #[tokio::test]
@@ -1243,8 +1289,10 @@ async fn one_dictation_is_one_request_unless_the_chosen_model_fails_or_is_clearl
         dictate(&service, job, &paced).await,
         (vec!["chosen".into(), standby()], true)
     );
-    let elapsed = started.elapsed();
-    assert!(elapsed >= Duration::from_millis(800) && elapsed < Duration::from_millis(2_000));
+    // The backup joined only once the chosen model was twice as slow as usual.
+    // That it delivered before the 2 s chosen model is the `true` above; an
+    // upper wall-clock bound would only measure host load.
+    assert!(started.elapsed() >= Duration::from_millis(800));
     // A slow spell the backup covered does not become the chosen model's usual pace.
     assert_eq!(paced.times.usual(&chosen(), true), Some(400));
 

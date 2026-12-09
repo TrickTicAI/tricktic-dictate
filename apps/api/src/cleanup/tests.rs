@@ -21,7 +21,7 @@ fn fixture() -> ContractCatalog {
 fn selection() -> ModelSelection {
     ModelSelection {
         provider: ProviderId::Openai,
-        model: "gpt-4.1-mini".into(),
+        model: "gpt-6-luna".into(),
     }
 }
 async fn saved(root: &Temp, raw: &str, vocabulary: Vocabulary) -> (Arc<Pipeline>, Job) {
@@ -269,7 +269,7 @@ async fn route_returns_accepted_and_rejects_nonversioned_or_secret_fields() {
     let router = router(Some(service.clone()));
     for body in [
         json!({"data":selection()}),
-        json!({"api_version":"1", "data":{"provider":"openai","model":"gpt-4.1-mini","api_key":"no"}}),
+        json!({"api_version":"1", "data":{"provider":"openai","model":"gpt-6-luna","api_key":"no"}}),
     ] {
         let request = axum::http::Request::builder()
             .method("POST")
@@ -337,7 +337,7 @@ async fn cloud_http_contracts_reject_partial_and_redact_errors() {
         let selected = ModelSelection {
             provider: id,
             model: if openai {
-                "gpt-4.1-mini"
+                "gpt-6-luna"
             } else if grok {
                 "grok-4.6"
             } else {
@@ -429,8 +429,15 @@ async fn processed_route_keeps_inline_trigger_without_model_or_raw_mutation() {
 #[tokio::test]
 async fn grok_mode_speed_sets_reasoning_and_records_usage() {
     use crate::cleanup::modes::diagnostics;
-    for fast in [true, false] {
+    // Neither model documents a "none" effort, so Fast stays at low.
+    for (model, fast) in [
+        ("grok-4.7", true),
+        ("grok-4.7", false),
+        ("grok-4.6", true),
+        ("grok-4.6", false),
+    ] {
         let router = Router::new().route("/chat/completions", post(move |Json(body): Json<serde_json::Value>| async move {
+            assert_eq!(body["model"], model);
             assert_eq!(body["reasoning_effort"], if fast { "low" } else { "medium" });
             assert_eq!(body["response_format"]["type"], "json_object");
             Json(json!({"choices":[{"finish_reason":"stop","message":{"content":"{\"spans\":[\"Hello.\"]}"}}],"usage":{"prompt_tokens":101,"completion_tokens":22,"completion_tokens_details":{"reasoning_tokens":15}}}))
@@ -443,7 +450,7 @@ async fn grok_mode_speed_sets_reasoning_and_records_usage() {
         let provider = provider::CloudText::fixture(endpoint);
         let selected = ModelSelection {
             provider: ProviderId::Grok,
-            model: "grok-4.6".into(),
+            model: model.into(),
         };
         let (result, metrics) = diagnostics::measure(provider.generate_with_options(
             &selected,
@@ -660,7 +667,7 @@ async fn a_warmed_connection_is_reused_by_the_request_at_release() {
 #[tokio::test]
 async fn luna_uses_explicit_reasoning_and_parses_reasoning_items_without_exposing_them() {
     use crate::cleanup::modes::diagnostics;
-    for model in ["gpt-4.1-mini", "gpt-5.6-luna"] {
+    for model in ["gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-luna"] {
         let selection = ModelSelection {
             provider: ProviderId::Openai,
             model: model.into(),
@@ -678,11 +685,7 @@ async fn luna_uses_explicit_reasoning_and_parses_reasoning_items_without_exposin
                 assert_eq!(body["input"][1], json!({"role":"user","content":"hello"}));
                 assert_eq!(body["store"], false);
                 assert_eq!(body["text"]["format"]["type"], "json_object");
-                if model == "gpt-5.6-luna" {
-                    assert_eq!(body["reasoning"]["effort"], if fast { "none" } else { "medium" });
-                } else {
-                    assert!(body.get("reasoning").is_none(), "legacy model must not receive unsupported reasoning");
-                }
+                assert_eq!(body["reasoning"]["effort"], if fast { "none" } else { "medium" });
                 Json(json!({"status":"completed","error":null,"output":[
                     {"type":"reasoning","summary":[{"type":"summary_text","text":"private reasoning"}]},
                     {"type":"message","content":[{"type":"output_text","text":"{\"spans\":[\"Hello.\"]}"}]}
@@ -708,6 +711,10 @@ async fn luna_uses_explicit_reasoning_and_parses_reasoning_items_without_exposin
             task.abort();
         }
     }
+    // OpenAI retires GPT-4.1 mini on 2027-01-14; saved choices move to GPT-6 Luna.
+    assert!(!provider::discovery()
+        .iter()
+        .any(|c| c.selection.model == "gpt-4.1-mini"));
     // Spark is not generally API-accessible; never advertise an untested alias.
     assert!(provider::validate(&ModelSelection {
         provider: ProviderId::Openai,
@@ -799,7 +806,7 @@ async fn custom_models_for_every_cloud_provider_are_checked_saved_and_listed() {
         terra["custom"],
         json!({"fast": "off", "balanced": "medium"})
     );
-    assert_eq!(choices.len(), 10 + 4);
+    assert_eq!(choices.len(), 14 + 4);
 
     for (rejected, reason) in [
         (
@@ -1035,6 +1042,17 @@ async fn custom_models_send_exactly_the_reasoning_chosen_for_each_speed() {
         body(pro, false).await["generationConfig"]["thinkingConfig"],
         json!({"thinkingLevel": "HIGH"})
     );
+    // Listed Hydrogen documents low as its lowest level, so Fast never sends
+    // the zero budget a model that can stop thinking gets.
+    let hydrogen = pick(ProviderId::Gemini, "gemini-4-hydrogen");
+    assert_eq!(
+        body(hydrogen.clone(), true).await["generationConfig"]["thinkingConfig"],
+        json!({"thinkingLevel": "LOW"})
+    );
+    assert_eq!(
+        body(hydrogen, false).await["generationConfig"]["thinkingConfig"],
+        json!({"thinkingLevel": "MEDIUM"})
+    );
 
     // A custom model is warmed like a listed one.
     seen.lock().unwrap().clear();
@@ -1265,7 +1283,7 @@ async fn text_rate_limits_honor_retry_after_and_suppress_repeat_calls_per_model(
     let provider = provider::CloudText::fixture(endpoint);
     let primary = ModelSelection {
         provider: ProviderId::Openai,
-        model: "gpt-4.1-mini".into(),
+        model: "gpt-6-luna".into(),
     };
     for _ in 0..2 {
         let error = provider

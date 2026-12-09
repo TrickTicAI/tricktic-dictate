@@ -76,6 +76,30 @@ pub struct ModelSelection {
     pub provider: ProviderId,
     pub model: String,
 }
+impl ModelSelection {
+    /// The model a saved choice moves to when Writer stopped listing it because
+    /// the provider retires it: OpenAI shuts gpt-4.1-mini down on 2027-01-14
+    /// and its older speech models on 2027-02-26, naming these replacements.
+    pub fn replacement(&self) -> Option<&'static str> {
+        match (&self.provider, self.model.as_str()) {
+            (ProviderId::Openai, "whisper-1" | "gpt-4o-transcribe" | "gpt-4o-mini-transcribe") => {
+                Some("gpt-transcribe")
+            }
+            (ProviderId::Openai, "gpt-4.1-mini") => Some("gpt-6-luna"),
+            _ => None,
+        }
+    }
+    /// Moves a retired model to its replacement; true when it changed.
+    pub fn migrate(&mut self) -> bool {
+        match self.replacement() {
+            Some(model) => {
+                self.model = model.into();
+                true
+            }
+            None => false,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -163,6 +187,19 @@ pub struct TranscriptionOptions {
     pub output_language: OutputLanguage,
     pub vocabulary: Vocabulary,
     pub cleanup: CleanupPolicy,
+}
+impl TranscriptionOptions {
+    /// Moves a retired speech or cleanup model to its replacement; true when
+    /// either changed. Run before a saved value is checked against the catalog,
+    /// which would otherwise drop the whole saved choice.
+    pub fn migrate_models(&mut self) -> bool {
+        let speech = self.selection.migrate();
+        let cleanup = match &mut self.cleanup {
+            CleanupPolicy::Enabled { selection } => selection.migrate(),
+            CleanupPolicy::Off {} => false,
+        };
+        speech || cleanup
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
