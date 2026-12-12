@@ -785,7 +785,7 @@ async fn custom_models_for_every_cloud_provider_are_checked_saved_and_listed() {
     let listed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(listed["data"], models);
     // The list survives a restart.
-    let reopened = custom::CustomModels::open(Some(path));
+    let reopened = custom::CustomModels::open(Some(path.clone()));
     assert_eq!(serde_json::to_value(reopened.list()).unwrap(), models);
 
     // Every model a mode can pick, listed first, then the user's with their speeds.
@@ -806,7 +806,12 @@ async fn custom_models_for_every_cloud_provider_are_checked_saved_and_listed() {
         terra["custom"],
         json!({"fast": "off", "balanced": "medium"})
     );
-    assert_eq!(choices.len(), 14 + 4);
+    let mistral = choices
+        .iter()
+        .find(|c| c["selection"]["model"] == provider::MISTRAL_SMALL)
+        .unwrap();
+    assert!(mistral.get("custom").is_none());
+    assert_eq!(choices.len(), 15 + 4);
 
     for (rejected, reason) in [
         (
@@ -888,6 +893,30 @@ async fn custom_models_for_every_cloud_provider_are_checked_saved_and_listed() {
     }
     // A refused save leaves the saved list alone.
     assert_eq!(serde_json::to_value(store.list()).unwrap(), models);
+    // An install that already used Mistral as a custom model keeps one row and its own routing.
+    let mut with_mistral = models.as_array().unwrap().clone();
+    let mut preset = custom(
+        ProviderId::Openrouter,
+        provider::MISTRAL_SMALL,
+        "low",
+        "high",
+    );
+    preset["only_hosts"] = json!(["mistral"]);
+    with_mistral.push(preset);
+    let (status, _) = put_custom(&router, json!(with_mistral)).await;
+    assert_eq!(status, 200);
+    let migrated = custom::CustomModels::open(Some(path));
+    let choices = provider::discovery_with(&migrated)
+        .into_iter()
+        .filter(|c| c.selection.model == provider::MISTRAL_SMALL)
+        .collect::<Vec<_>>();
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].custom.unwrap().fast, custom::Reasoning::Low);
+    assert_eq!(
+        migrated.find(&choices[0].selection).unwrap().only_hosts,
+        ["mistral"]
+    );
+
     // Removing is saving the shorter list.
     let (status, _) = put_custom(&router, json!([])).await;
     assert_eq!(status, 200);

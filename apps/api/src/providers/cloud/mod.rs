@@ -761,12 +761,25 @@ fn gemini_text(value: &Value) -> Result<String, ApiError> {
         }
         _ => return Err(invalid_response()),
     }
-    let parts = candidate
+    // A finished answer with no content is Gemini hearing no words; the job
+    // reports it as no speech, not as a malformed response.
+    let Some(parts) = candidate
         .pointer("/content/parts")
         .and_then(Value::as_array)
-        .ok_or_else(invalid_response)?;
+    else {
+        return if candidate
+            .get("content")
+            .is_none_or(|content| content.get("parts").is_none())
+        {
+            Ok(String::new())
+        } else {
+            Err(invalid_response())
+        };
+    };
     let mut output = String::new();
-    let mut saw_text = false;
+    // Parts that are all reasoning, with no transcript, stay malformed; only a
+    // finished answer with no parts at all is no words heard.
+    let mut saw_text = parts.is_empty();
     for part in parts {
         if part.get("thought").and_then(Value::as_bool) == Some(true) {
             continue;

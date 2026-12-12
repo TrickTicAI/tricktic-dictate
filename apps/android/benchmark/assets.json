@@ -2,8 +2,8 @@
   "schema_version": 1,
   "runtime": {
     "repository": "https://github.com/ggml-org/whisper.cpp.git",
-    "tag": "v1.9.4",
-    "revision": "927cfce34f31707e17f2bff35c349632fb9e2c3a",
+    "tag": "v1.9.5",
+    "revision": "d1be6fde11ac6e0407606b4e42fe72d34add8037",
     "license": "MIT",
     "ndk": "28.2.13676358",
     "android_api": 33,

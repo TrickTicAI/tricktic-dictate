@@ -92,6 +92,14 @@ function failed(id: string): Job {
   };
 }
 
+/** Ended with nothing to transcribe: no sound from the microphone, or no words. */
+function emptyJob(id: string, code: string): Job {
+  return {
+    ...succeeded(id, '', 'en'),
+    status: { state: 'failed', error: { code: code as 'no_speech', message: 'Nothing to transcribe.', retryable: false } },
+  };
+}
+
 const settings: Settings = {
   ui_language: 'en',
   transcription: {
@@ -194,7 +202,7 @@ function Harness() {
   const saved = useMemo(() => ({
     a: params.has('failedRetry') ? { job: { ...failed('a'), id: 'job-retry-a' }, history: [succeeded('a', ENGLISH, 'en')] } : { job: succeeded('a', ENGLISH, 'en'), history: [] },
     b: { job: succeeded('b', HEBREW, 'he'), history: [] },
-    c: { job: failed('c'), history: [] },
+    c: { job: params.get('nothingHeard') ? emptyJob('c', params.get('nothingHeard')!) : failed('c'), history: [] },
   }), []);
 
   return (

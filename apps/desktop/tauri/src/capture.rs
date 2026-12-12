@@ -33,6 +33,15 @@ const SILENT_START_LIMIT: Duration = Duration::from_secs(2);
 fn audible(samples: &[i16]) -> bool {
     samples.iter().any(|sample| *sample != 0)
 }
+/// Beside a native recording: the name of the microphone it was made with.
+const MICROPHONE_FILE: &str = "microphone.json";
+/// The microphone a recording was made with, when the recorder saved it.
+pub fn microphone_of(store: &Store, id: uuid::Uuid) -> Option<String> {
+    let bytes = std::fs::read(store.path(id).join(MICROPHONE_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let name = value["name"].as_str()?.trim();
+    (!name.is_empty()).then(|| name.chars().take(200).collect())
+}
 enum Request {
     Preview(
         uuid::Uuid,
@@ -430,6 +439,14 @@ fn start_microphone(store: &Store, id: uuid::Uuid, language: String) -> Result<A
     let (tx, audio) = mpsc::sync_channel(64);
     let failed = Arc::new(AtomicBool::new(false));
     let mut journal = store.create(id, language, config.sample_rate().0, config.channels())?;
+    // Which microphone this was, so a silent recording can say so. Best
+    // effort: a device without a name never stops a recording.
+    if let Ok(name) = device.name() {
+        let _ = std::fs::write(
+            store.path(id).join(MICROPHONE_FILE),
+            serde_json::json!({ "name": name }).to_string(),
+        );
+    }
     let result = match config.sample_format() {
         cpal::SampleFormat::I8 => stream::<i8>(&device, &config.into(), tx, failed.clone()),
         cpal::SampleFormat::I32 => stream::<i32>(&device, &config.into(), tx, failed.clone()),

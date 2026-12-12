@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, KeyRound } from 'lucide-react';
+import { isRecommendedPolish, recommendedPolishModel } from './api';
 import { request } from '../transcripts/api';
 import { invoke } from '../desktop-session/runtime/native';
 import { Row, Segmented } from '../settings/controls';
@@ -162,7 +163,7 @@ export function TextModels({ onOpenSection, onOpenKeys }: {
                   ? <>{present && <span className="badge">Key stored</span>}<KeyPill state={state} /></>
                   : <span className="badge"><span className={`dot ${present ? 'ok' : 'bad'}`} aria-hidden />{present ? 'Key stored' : 'No key'}</span>}
               </div>
-              <p className="setup-model-facts">{cloud.filter(c => c.selection.provider === provider && !c.custom).map(c => c.selection.model).join(" · ")}</p>
+              <p className="setup-model-facts">{cloud.filter(c => c.selection.provider === provider && (!c.custom || isRecommendedPolish(c.selection))).map(c => isRecommendedPolish(c.selection) ? `${recommendedPolishModel.name} (recommended)` : c.selection.model).join(" · ")}</p>
               <p className="setup-state" role="status" aria-label={`${name} text model`}>
                 {present
                   ? `${state ? `${state.text} ` : ''}Ready to assign to a mode. Transcript text and any context you enable are sent to this provider.`

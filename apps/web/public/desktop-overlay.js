@@ -62,8 +62,11 @@ const titles = { idle: 'TrickTic Dictate', requesting: 'Opening microphone', cap
 const progressTitles = { waiting_for_capacity: 'Waiting to transcribe', retrying_1: 'Retrying 1 of 2', retrying_2: 'Retrying 2 of 2', processing_text: 'Processing text' };
 const progressDetails = { waiting_for_capacity: 'Your recording is saved · retry resumes automatically', retrying_1: 'Retrying your saved recording automatically', retrying_2: 'Retrying your saved recording automatically', processing_text: 'Raw transcript is available in Writer' };
 // Failures the panel names in words rather than by code.
-const errorTitles = { storage_full: 'Storage full', audio_missing: 'Nothing was heard' };
-const errorDetails = { storage_full: 'Free space in Settings › Privacy & data › Storage', audio_missing: 'The microphone sent no sound' };
+const errorTitles = { storage_full: 'Storage full', audio_missing: 'Nothing was heard', silent_recording: 'No sound from microphone', no_speech: 'No speech heard' };
+const errorDetails = { storage_full: 'Free space in Settings › Privacy & data › Storage', audio_missing: 'The microphone sent no sound', silent_recording: 'Check your microphone and dictate again', no_speech: 'Nothing to transcribe — dictate again' };
+// Ended with nothing to transcribe: a calm notice, not a failure, and no Retry,
+// since the same recording cannot give words.
+const emptyOutcomes = { silent_recording: 'No sound', no_speech: 'No speech' };
 const details = { requesting: 'Starting recording…', capturing: 'Recording', saving: 'Finishing your recording…', saved: 'Ready to transcribe in TrickTic Dictate', queued: 'Your recording is saved', transcribing: 'Finishing your text…', success: 'Transcript saved in TrickTic Dictate', canceled: 'Recording discarded' };
 const clearBars = () => { history = []; bars.forEach(bar => { bar.style.height = `${4 * scale()}px`; }); };
 /*
@@ -181,7 +184,8 @@ function renderControls() {
   // A failure whose audio was kept offers Retry beside Open and Dismiss. A retry
   // transcribes the saved recording again and keeps it in history; it is never
   // pasted, because by then you are somewhere else.
-  at('retry').hidden = !current?.audio_saved || !['saved', 'error', 'canceled'].includes(state);
+  at('retry').hidden = !current?.audio_saved || !['saved', 'error', 'canceled'].includes(state)
+    || (state === 'error' && Object.hasOwn(emptyOutcomes, current?.error_code));
   at('open').hidden = !['error', 'success'].includes(state);
   at('dismiss').hidden = alwaysVisible() || !['saved', 'error', 'success', 'canceled'].includes(state);
 }
@@ -224,7 +228,10 @@ listen('writer-session', ({ payload: message, resync }) => {
     document.body.dataset.state = message.state;
     if (message.progress) document.body.dataset.progress = message.progress; else delete document.body.dataset.progress;
     if (message.state !== 'capturing') delete document.body.dataset.meter;
-    word.replaceChildren(...(message.state === 'error'
+    const empty = message.state === 'error' && Object.hasOwn(emptyOutcomes, message.error_code);
+    if (empty) document.body.dataset.empty = ''; else delete document.body.dataset.empty;
+    word.replaceChildren(...(empty ? [emptyOutcomes[message.error_code]]
+      : message.state === 'error'
       ? [Object.assign(document.createElement('i'), { className: 'err-dot' }), 'Failed']
       : message.state === 'saved' ? ['Saved'] : []));
     // A new state arrives with a small morph; the same state repeated does not.

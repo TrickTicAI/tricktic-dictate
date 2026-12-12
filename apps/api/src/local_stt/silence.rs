@@ -101,6 +101,45 @@ impl Drop for PreparedCopy {
     }
 }
 
+/// Peak level at or below which a whole recording counts as no sound from the
+/// microphone (about -60 dBFS). Any room's noise floor peaks far above this;
+/// a muted, waking or disconnected device sends zeros or near-zeros.
+const SILENT_PEAK: i16 = 32;
+
+/// Whether the saved recording is digital silence from start to end: the
+/// microphone sent no sound. `false` when it cannot tell (no prepared PCM).
+pub(crate) async fn microphone_silent(audio: &crate::providers::SavedAudio) -> bool {
+    let Some(source) = audio.prepared.clone() else {
+        return false;
+    };
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        if source.byte_length < 2 || source.byte_length % 2 != 0 {
+            return false;
+        }
+        let Ok(mut input) = std::fs::File::open(&source.path) else {
+            return false;
+        };
+        let mut buffer = vec![0; 64 * 1024];
+        let mut remaining = source.byte_length;
+        while remaining > 0 {
+            let count = remaining.min(buffer.len() as u64) as usize;
+            if input.read_exact(&mut buffer[..count]).is_err() || !silent_pcm(&buffer[..count]) {
+                return false;
+            }
+            remaining -= count as u64;
+        }
+        true
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) fn silent_pcm(pcm: &[u8]) -> bool {
+    pcm.chunks_exact(2)
+        .all(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() <= SILENT_PEAK as u16)
+}
+
 pub(crate) async fn prepared_copy(
     audio: &crate::providers::SavedAudio,
 ) -> Result<PreparedCopy, crate::transcription::ApiError> {

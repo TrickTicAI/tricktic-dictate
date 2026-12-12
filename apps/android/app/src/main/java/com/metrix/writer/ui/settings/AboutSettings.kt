@@ -141,8 +141,7 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
     listOf(PermissionStatus.read(context).microphone, engineReady(context), records > 0)
 
 /**
- * First run: permissions with their reasons, then the engine (on this phone recommended, so a first
- * dictation needs no key; Cloud stays an explicit choice with its consent), then a test dictation
+ * First run: permissions with their reasons, then speech and optional polishing choices, then a test dictation
  * into a practice field inside $PRODUCT_NAME. The test proves the microphone and the engine; typing
  * into other apps is checked separately with the floating button.
  */
@@ -202,13 +201,17 @@ internal fun setupSteps(context: android.content.Context, records: Int): List<Bo
     val models = remember { PhoneModels(context) }
     val installed = installedPhoneModels(models)
     SettingsGroup("Where speech runs", choices = true, footer = "Change it any time in Speech engine. $PRODUCT_NAME never switches by itself.") {
-        RadioRow("On this phone · recommended to start", if (installed.isEmpty()) "Offline, no key. Download a model first (about ${models.models().firstOrNull()?.optLong("bytes")?.div(1048576) ?: 0} MB)."
+        RadioRow("Online · recommended for speed", "Gemini Live can transcribe as you speak. It sends audio to Google using your own key. Charges may apply.", !choice.isPhone(),
+            { navigate("Settings/${SettingsRoutes.ENGINE}") }, tag = "setup-engine-cloud")
+        RadioRow("On this phone", if (installed.isEmpty()) "Offline, no key. Download a model first (about ${models.models().firstOrNull()?.optLong("bytes")?.div(1048576) ?: 0} MB)."
             else "Offline, no key. Audio stays on this phone.", choice.isPhone(), {
                 val model = choice.model().takeIf { it in installed } ?: installed.firstOrNull()
                 if (model != null) vm.usePhoneEngine(model) else navigate("Settings/${SettingsRoutes.MODELS}")
             }, tag = "setup-engine-phone")
-        RadioRow("Cloud", "Audio goes to a provider with your own key. Charges may apply.", !choice.isPhone(),
-            { navigate("Settings/${SettingsRoutes.ENGINE}") }, tag = "setup-engine-cloud")
+    }
+    SettingsGroup("Optional text polishing", footer = "Polishing sends the transcript through OpenRouter using your own key.") {
+        NavRow("Choose a polishing model", "We recommend ${CloudProviders.recommendedPolish.name} on OpenRouter.",
+            { navigate("Settings/${SettingsRoutes.POLISHING_MODEL}") })
     }
     state.transfer?.let { SettingsGroup("Model transfer") { GroupBlock {
         LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.colors.accent, trackColor = W.colors.surface3)

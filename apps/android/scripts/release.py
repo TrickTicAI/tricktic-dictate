@@ -52,6 +52,29 @@ def inspect_play_dex(bundle):
                 raise ValueError(f'Unapproved sign-in, self-update code or sideload wording in Play {name}')
 
 
+def inspect_play_optimization(bundle):
+    """Check the same R8 metadata delivered to Play, and screen original names before obfuscation."""
+    report = json.loads(bundle.read('BUNDLE-METADATA/com.android.tools/r8.json'))
+    if not report['options']['isObfuscationEnabled']:
+        raise ValueError('Play release must enable R8 obfuscation')
+    percentages = {}
+    for category in ('Obfuscation', 'Optimization', 'Shrinking'):
+        percent = 100 - report['stats'][f'no{category}Percentage']
+        if not 25 <= percent <= 100:
+            raise ValueError(f'Play release {category.lower()} is outside the accepted range: {percent}%')
+        percentages[category.lower()] = round(percent, 2)
+    # The DEX check sees only final class names. Check the original class and inlined method
+    # names too, so renaming cannot hide sign-in or private update code from the release gate.
+    forbidden = tuple(marker[1:].rstrip(b';').replace(b'/', b'.')
+                      for marker in PLAY_FORBIDDEN if marker.startswith(b'L'))
+    with bundle.open('BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map') as mapping:
+        if not mapping.readline().startswith(b'# compiler: R8'):
+            raise ValueError('Play release must include its R8 mapping')
+        if any(any(name in line for name in forbidden) for line in mapping if b' -> ' in line):
+            raise ValueError('Unapproved sign-in or self-update code in Play R8 mapping')
+    return percentages
+
+
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, capture_output=True, **kwargs).stdout.decode()
 
@@ -369,6 +392,7 @@ def inspect_bundle(aab, checks, keys, version, code, classpath):
     alignment, report = {}, []
     with zipfile.ZipFile(aab) as bundle, tempfile.TemporaryDirectory(prefix='writer-play-elf-') as temp:
         inspect_play_dex(bundle)
+        optimization = inspect_play_optimization(bundle)
         for name in bundle.namelist():
             if re.fullmatch(r'base/lib/[^/]+/[^/]+\.so', name):
                 library = Path(temp) / name.replace('/', '_')
@@ -399,7 +423,7 @@ def inspect_bundle(aab, checks, keys, version, code, classpath):
     apk = inspect(checks / 'universal.apk', package_name=PLAY_PACKAGE)
     if apk['automatic_delivery_fixture'] or apk['version_code'] != code:
         raise ValueError('Universal APK from the Play bundle failed release inspection')
-    return {'upload_cert_sha256': upload, 'page_alignment': 'PAGE_ALIGNMENT_16K', 'elf_load_alignment': alignment,
+    return {'r8_percentages': optimization, 'upload_cert_sha256': upload, 'page_alignment': 'PAGE_ALIGNMENT_16K', 'elf_load_alignment': alignment,
             'forbidden_markers_absent': [marker.decode() for marker in PLAY_FORBIDDEN],
             'universal_apk_sha256': apk['apk_sha256'], 'tls': apk['tls'], 'debuggable': False}
 

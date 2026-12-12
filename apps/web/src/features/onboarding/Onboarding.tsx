@@ -1,3 +1,4 @@
+import { recommendedPolishModel } from '../modes/api';
 import { isMac } from '../settings/platform';
 import { Accessibility } from '../settings/Accessibility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -356,6 +357,12 @@ function Ready({ host, chord, engine, first, onFinish }: {
             onChange={(launch_at_login) => system && void save({ ...system, launch_at_login })}
           />
         </div>
+      </div>
+
+      <div className="ob-card">
+        <h3>Optional text polishing</h3>
+        <p>We recommend {recommendedPolishModel.name} on OpenRouter to polish a transcript after dictation.
+          Add your OpenRouter key in Settings → API keys, then choose this model for Super in Settings → Modes.</p>
       </div>
 
       <AccountChoice onFinish={onFinish} />

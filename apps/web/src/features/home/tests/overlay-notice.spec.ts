@@ -124,3 +124,23 @@ test('a dictation the microphone sent no sound to says nothing was heard', async
   await expect(page.locator('#title')).toHaveText('Nothing was heard');
   await expect(page.locator('#detail')).toHaveText('The microphone sent no sound · Nothing recorded');
 });
+
+test('an empty dictation is a calm notice without Retry, and a real failure still offers it', async ({ page }) => {
+  await setup(page);
+  await emit(page, 'writer-session', { ...snapshot('error'), error_code: 'silent_recording' });
+  await expect(page.locator('#title')).toHaveText('No sound from microphone');
+  await expect(page.locator('#detail')).toHaveText('Check your microphone and dictate again · Audio saved');
+  await expect(page.locator('#word')).toHaveText('No sound');
+  await expect(page.locator('#word .err-dot')).toHaveCount(0);
+  await expect(page.locator('body')).toHaveAttribute('data-empty', '');
+  await expect(page.locator('[data-action=retry]')).toBeHidden();
+  await emit(page, 'writer-session', { ...snapshot('error', 2), error_code: 'no_speech' });
+  await expect(page.locator('#title')).toHaveText('No speech heard');
+  await expect(page.locator('#word')).toHaveText('No speech');
+  await emit(page, 'writer-session', { ...snapshot('error', 3), error_code: 'invalid_provider_response' });
+  await expect(page.locator('#title')).toHaveText('Needs attention');
+  await expect(page.locator('#word .err-dot')).toHaveCount(1);
+  await expect(page.locator('body')).not.toHaveAttribute('data-empty', '');
+  await page.locator('section').hover();
+  await expect(page.locator('[data-action=retry]')).toBeVisible();
+});

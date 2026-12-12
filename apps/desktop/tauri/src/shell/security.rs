@@ -42,6 +42,7 @@ pub const MAIN_COMMANDS: &[&str] = &[
     "capture_stop",
     "capture_status",
     "capture_get",
+    "capture_microphone",
     "capture_list",
     "capture_delete",
     "saved_attempts",

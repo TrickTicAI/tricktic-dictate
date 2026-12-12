@@ -269,7 +269,10 @@ pub(super) fn check(models: &[CustomModel]) -> Result<(), ApiError> {
             provider: model.provider.clone(),
             model: model.model.clone(),
         };
-        if super::provider::builtin(&selection) {
+        // Small was added by ID before it was recommended. Keep its saved hosts and effort editable.
+        let customizable_mistral = matches!(model.provider, ProviderId::Openrouter)
+            && model.model == super::provider::MISTRAL_SMALL;
+        if super::provider::builtin(&selection) && !customizable_mistral {
             return Err(invalid("That model is already in TrickTic Dictate's list."));
         }
         if models[..index]

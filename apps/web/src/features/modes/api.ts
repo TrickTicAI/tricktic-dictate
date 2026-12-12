@@ -1,6 +1,10 @@
 import type { ModelSelection } from '@metrix-writer/contracts';
 import { isTauri, invoke } from '../desktop-session/runtime/native';
 import { request } from '../transcripts/api';
+export const recommendedPolishModel = { provider: 'openrouter', model: 'mistralai/mistral-small-2603', name: 'Mistral Small 4' } as const;
+export function isRecommendedPolish(selection: ModelSelection) {
+  return selection.provider === recommendedPolishModel.provider && selection.model === recommendedPolishModel.model;
+}
 export type ModeKind = 'regular' | 'super' | 'command';
 export interface ContextPolicy { application: boolean; selected_text: boolean; clipboard: boolean }
 export interface ContextSnapshot { application: string; selected_text: string; clipboard: string }

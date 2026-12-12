@@ -7,7 +7,7 @@ import { useModeProviders } from './useModeProviders';
 import { ShortcutCapture } from '../settings/ShortcutCapture';
 import { Group, Row, Segmented, Toggle } from '../settings/controls';
 import { Problem } from '../shell/Problem';
-import { modeApi, emptyContext, defaultFormatting, reasoningSent, DEFAULT_FALLBACK_MS, FALLBACK_RANGE, polishTimeout, type Formatting, type ModeProfile, type ModeSettings as Settings, type PolishCheck } from './api';
+import { isRecommendedPolish, recommendedPolishModel, modeApi, emptyContext, defaultFormatting, reasoningSent, DEFAULT_FALLBACK_MS, FALLBACK_RANGE, polishTimeout, type Formatting, type ModeProfile, type ModeSettings as Settings, type PolishCheck } from './api';
 
 /** What each polish check refuses; a refused answer goes to the backup, then the original transcript. */
 const POLISH_CHECK_DETAIL: Record<PolishCheck, string> = {
@@ -80,7 +80,7 @@ export function ModeSettings({ onOpenSection, onOpenKeys, onDirtyChange, onBusyC
     return <select aria-label={label} disabled={busy} value={value ? `${value.provider}/${value.model}` : ''} onChange={e => { const [provider, ...model] = e.target.value.split('/'); onChange(model.length ? { provider, model: model.join('/') } as ModelSelection : null); }}>
       <option value="">{empty}</option>
       {value && !listed && <option value={`${value.provider}/${value.model}`}>{value.model} · unavailable</option>}
-      {options.map(c => <option key={`${c.selection.provider}/${c.selection.model}`} value={`${c.selection.provider}/${c.selection.model}`}>{c.selection.model} · {c.selection.provider === 'local' ? 'local' : c.selection.provider === 'openrouter' ? 'OpenRouter' : 'cloud'}{c.custom ? ' · custom' : ''}{c.configured ? '' : c.selection.provider === 'local' ? ' · download needed' : ' · key needed'}</option>)}
+      {options.map(c => <option key={`${c.selection.provider}/${c.selection.model}`} value={`${c.selection.provider}/${c.selection.model}`}>{isRecommendedPolish(c.selection) ? `${recommendedPolishModel.name} · Recommended` : c.selection.model} · {c.selection.provider === 'local' ? 'local' : c.selection.provider === 'openrouter' ? 'OpenRouter' : 'cloud'}{c.custom ? ' · custom' : ''}{c.configured ? '' : c.selection.provider === 'local' ? ' · download needed' : ' · key needed'}</option>)}
     </select>;
   }
   function format(change: Partial<Formatting>) { update({ formatting: { ...defaultFormatting, ...profile?.formatting, ...change } }); }

@@ -26,7 +26,9 @@ class CustomTextModels(context: Context) {
             }
         }.getOrElse { return emptyList() }
         // An unreadable or now-invalid list reads as empty rather than blocking polishing.
-        return if (validate(parsed) == null) parsed else emptyList()
+        // This model used to require a custom entry. Its saved selection still has the same ID.
+        val custom = parsed.filterNot { it.provider == "openrouter" && it.model == CloudProviders.recommendedPolish.id }
+        return if (validate(custom) == null) custom else emptyList()
     }
 
     fun forProvider(provider: String) = list().filter { it.provider == provider }

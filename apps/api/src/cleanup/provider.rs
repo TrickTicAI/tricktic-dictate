@@ -12,10 +12,12 @@ const INSTRUCTIONS: &str = "Format each transcript span. Only adjust punctuation
 const RESPONSE_LIMIT: usize = 1_000_000;
 /// A warm-up that has not answered by then is abandoned; the real request opens its own.
 const WARM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(super) const MISTRAL_SMALL: &str = "mistralai/mistral-small-2603";
 /// OpenRouter slugs Writer offers. Each is publisher-qualified because OpenRouter
 /// routes one model to several hosts; the Lunas and Grok 4.3 are also reachable
 /// directly, so these rows let the routed and direct paths be compared.
 pub(super) const OPENROUTER_MODELS: &[&str] = &[
+    MISTRAL_SMALL,
     "anthropic/claude-haiku-4.5",
     "openai/gpt-6-luna",
     "openai/gpt-5.6-luna",
@@ -47,17 +49,24 @@ pub(super) fn discovery_with(added: &CustomModels) -> Vec<Choice> {
         (ProviderId::Grok, "grok-4.6"),
         (ProviderId::Grok, "grok-4.3"),
     ];
+    let custom_models = added.list();
     let routed = OPENROUTER_MODELS
         .iter()
-        .map(|model| (ProviderId::Openrouter, *model));
+        .copied()
+        .filter(|id| {
+            !custom_models
+                .iter()
+                .any(|m| matches!(m.provider, ProviderId::Openrouter) && m.model == *id)
+        })
+        .map(|model| (ProviderId::Openrouter, model));
     let listed = direct
         .into_iter()
         .chain(routed)
         .map(|(provider, model)| (provider, model.to_owned(), None));
-    let added = added.list().into_iter().map(|m| {
+    let added = custom_models.iter().map(|m| {
         (
-            m.provider,
-            m.model,
+            m.provider.clone(),
+            m.model.clone(),
             Some(Speeds {
                 fast: m.fast,
                 balanced: m.balanced,

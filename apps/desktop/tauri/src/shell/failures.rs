@@ -39,6 +39,9 @@ pub(super) struct Receipt {
     pub audio: Option<Audio>,
     /// The non-content stage trace, as in `last-delivery.json`.
     pub stages: serde_json::Value,
+    /// The microphone the recording was made with, when the recorder named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -91,6 +94,9 @@ pub(super) fn record(
             serde_json::Value::Null,
             metrix_writer_api::latency::snapshot,
         ),
+        microphone: id
+            .zip(capture)
+            .and_then(|(id, capture)| crate::capture::microphone_of(&capture.store, id)),
     };
     append(root, receipt);
 }

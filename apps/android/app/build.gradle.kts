@@ -60,6 +60,7 @@ android {
         create("play") {
             dimension = "distribution"
             applicationId = "com.tricktic.dictate"
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "play-rules.pro")
             versionCode = playCode
             versionName = playVersion
             resValue("string", "app_name", "TrickTic Dictate")
@@ -89,6 +90,14 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     lint { abortOnError = true }
+}
+
+androidComponents.beforeVariants(androidComponents.selector().withName("playRelease")) { play ->
+    // The white-box release fixture calls internal methods from a separate test APK.
+    // Shippable bundles always use R8; release.py verifies the packaged metadata.
+    val optimize = android.testBuildType != "release"
+    play.isMinifyEnabled = optimize
+    play.shrinkResources = optimize
 }
 
 // An explicitly supplied public test CA is compiled into debug only, for the emulator host.
@@ -263,8 +272,8 @@ val verifyPhoneRuntime = tasks.register("verifyPhoneRuntime") {
             check(process.waitFor() == 0) { "Cannot verify phone runtime checkout" }
             return result
         }
-        check(git("rev-parse", "HEAD") == "927cfce34f31707e17f2bff35c349632fb9e2c3a" && git("status", "--porcelain").isEmpty()) {
-            "Phone runtime must be the clean pinned whisper.cpp v1.9.4 revision"
+        check(git("rev-parse", "HEAD") == "d1be6fde11ac6e0407606b4e42fe72d34add8037" && git("status", "--porcelain").isEmpty()) {
+            "Phone runtime must be the clean pinned whisper.cpp v1.9.5 revision"
         }
     }
 }

@@ -9,6 +9,7 @@ import { directionFor, languageLabel } from './language';
 import { languageCode } from './Dock';
 import { recognitionStatus } from '../transcripts/progress';
 import type { Reference } from '../transcripts/references';
+import { EMPTY_SHORT, emptyOutcomeOfJob } from './emptyRecording';
 
 export interface SessionRow {
   recording: Recording;
@@ -50,7 +51,8 @@ export const rowText = (row: SessionRow) => modeText(row.mode) ?? transcriptOf(r
 /** Failed, cut short or never transcribed: the rows the "Needs attention" filter keeps. */
 export function needsAttention(row: SessionRow): boolean {
   if (row.working) return false;
-  return row.job?.status.state === 'failed' || row.recording.metadata.capture_state === 'interrupted' || (!row.job && !row.successfulJob);
+  // An empty dictation (no sound, no words) is an answer, not a fault to chase.
+  return (row.job?.status.state === 'failed' && !emptyOutcomeOfJob(row.job)) || row.recording.metadata.capture_state === 'interrupted' || (!row.job && !row.successfulJob);
 }
 const toCheck = (row: SessionRow) => !!row.reference?.needs_check;
 export const polished = (row: SessionRow) => row.mode?.status === 'succeeded' && row.mode.attempt?.profile.kind === 'super' && !row.mode.attempt.diagnostics?.original_used;
@@ -234,7 +236,8 @@ function Row({ row, current, tabbable, fresh, copied, onSelect, onCopy, onRetry,
   menuFor?: (row: SessionRow, text: string) => MenuInput;
 }) {
   const { recording, job } = row;
-  const failed = job?.status.state === 'failed';
+  const empty = emptyOutcomeOfJob(job);
+  const failed = job?.status.state === 'failed' && !empty;
   const interrupted = recording.metadata.capture_state === 'interrupted';
   const untranscribed = !job && !row.successfulJob && !row.working;
   const text = rowText(row);
@@ -246,6 +249,7 @@ function Row({ row, current, tabbable, fresh, copied, onSelect, onCopy, onRetry,
     : job?.status.state === 'succeeded' ? (row.mode?.status === 'pending' ? `${row.mode.attempt?.profile.name ?? 'Mode'} polishing…` : 'Pasting…')
     : row.uploadProgress || recognitionStatus(job);
   const placeholder = row.working ? progress
+    : empty ? EMPTY_SHORT[empty]
     : failed ? 'Couldn’t transcribe — your audio is saved'
     : 'Saved audio, not transcribed yet';
   const pending = !row.working && row.mode?.status === 'pending' ? `${row.mode.attempt?.profile.name ?? 'Mode'} polishing… · showing what you said` : '';

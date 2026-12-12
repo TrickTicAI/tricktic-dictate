@@ -100,6 +100,8 @@ body[data-state=error] section {
   box-shadow: inset 0 0 0 calc(1.5px * var(--scale)) color-mix(in srgb, var(--danger, #ff6b6b) 75%, transparent), 0 1px 3px #0003;
   animation: nudge 420ms cubic-bezier(.2, .8, .2, 1) 1;
 }
+/* No sound or no words: nothing failed, so no red ring and no nudge. */
+body[data-state=error][data-empty] section { box-shadow: inset 0 0 0 calc(1px * var(--scale)) #fff3, 0 1px 3px #0003; animation: none; }
 @keyframes nudge { 20% { translate: calc(-3px * var(--scale)) 0; } 45% { translate: calc(3px * var(--scale)) 0; } 70% { translate: calc(-1.5px * var(--scale)) 0; } }
 
 /* Hovering a dictation in progress shows how long you have been talking. */

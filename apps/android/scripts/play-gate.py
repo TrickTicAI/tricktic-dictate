@@ -44,7 +44,7 @@ EXPORTED = {'com.metrix.writer.MainActivity': None, 'com.metrix.writer.FloatingS
 FIXTURE_MARKERS = (b'queued_fixture', b'Delivery-only fixture in 3 seconds. No recording.')
 # MW-SEC-9's model-loader guards compile these messages into libwriter-phone.so.
 GUARDS = (b'truncated model scalar', b'invalid model dimensions', b'invalid mel filter dimensions', b'invalid tensor header')
-WHISPER = '927cfce34f31707e17f2bff35c349632fb9e2c3a'
+WHISPER = 'd1be6fde11ac6e0407606b4e42fe72d34add8037'
 A = '{http://schemas.android.com/apk/res/android}'
 BUILD_TOOLS = 'build-tools/36.0.0'
 
@@ -393,8 +393,8 @@ def sbom(args):
         builder=f'release.py play-bundle on the release host; NDK 28.2.13676358; receipt built_at_utc {receipt["built_at_utc"]}',
         extraction_method='Python zipfile extraction of the signed AAB (play-gate.py sbom); no code executed',
         components=[
-            {'name': 'ggml-org/whisper.cpp', 'version': '1.9.4', 'source': whisper, 'osv_query': {'commit': WHISPER}, 'files': writer},
-            {'name': 'ggml-org/ggml (vendored in whisper.cpp)', 'version': '1.9.4', 'source': whisper,
+            {'name': 'ggml-org/whisper.cpp', 'version': '1.9.5', 'source': whisper, 'osv_query': {'commit': WHISPER}, 'files': writer},
+            {'name': 'ggml-org/ggml (vendored in whisper.cpp)', 'version': '1.9.5', 'source': whisper,
              'osv_query': {'commit': WHISPER}, 'files': writer},
             {'name': 'TrickTicAI/tricktic-dictate phone JNI', 'version': receipt['version_name'],
              'source': {'url': 'https://github.com/TrickTicAI/tricktic-dictate', 'revision': head},

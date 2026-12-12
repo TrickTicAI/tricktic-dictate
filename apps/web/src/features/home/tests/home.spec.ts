@@ -504,3 +504,26 @@ test('original recovery is selected for copy/export and polishing again uses cur
   await expect(pane).toContainText('The original was inserted. This later result is available here.');
   expect(posts).toBe(1);
 });
+
+test('an empty dictation is a calm notice, not a failure, and retry is offered only where it can help', async ({ page }) => {
+  await open(page, '?nothingHeard=silent_recording');
+  const silentRow = rows(page).nth(2);
+  await expect(silentRow.locator('.row-text')).toHaveText('No sound from the microphone');
+  await expect(silentRow.locator('.row-meta')).not.toContainText('Failed');
+  await expect(silentRow.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  // Only the interrupted capture still needs attention, plus the untranscribed row.
+  await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /Needs attention/ })).toContainText('2');
+  await silentRow.locator('.row-hit').click();
+  const pane = reader(page);
+  await expect(pane.getByRole('status').filter({ hasText: 'No sound from your microphone' })).toContainText('the microphone sent no sound');
+  await expect(pane.getByRole('alert').filter({ hasText: 'couldn’t be transcribed' })).toHaveCount(0);
+  await expect(pane.getByRole('button', { name: /Transcribe/ })).toHaveCount(0);
+  await expect(pane.getByRole('button', { name: 'Try another model' })).toHaveCount(0);
+
+  await open(page, '?nothingHeard=no_speech');
+  await rows(page).nth(2).locator('.row-hit').click();
+  await expect(rows(page).nth(2).locator('.row-text')).toHaveText('No speech heard');
+  await expect(reader(page).getByRole('status').filter({ hasText: 'No speech heard' })).toContainText('no words were heard');
+  // A different model may hear words, so retrying stays available, but quietly.
+  await expect(reader(page).getByRole('button', { name: 'Transcribe again' })).not.toHaveClass(/primary/);
+});

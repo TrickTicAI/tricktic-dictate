@@ -1313,3 +1313,24 @@ async fn cancelled_file_send_queries_confirmed_offset_and_errors_keep_audio() {
     assert_eq!(std::fs::read(&audio.0.path).unwrap(), original);
     server.abort();
 }
+
+#[test]
+fn gemini_finishing_without_words_is_empty_text_but_broken_parts_stay_malformed() {
+    for finished in [
+        json!({"candidates":[{"finishReason":"STOP"}]}),
+        json!({"candidates":[{"finishReason":"STOP","content":{"role":"model"}}]}),
+        json!({"candidates":[{"finishReason":"STOP","content":{"parts":[]}}]}),
+    ] {
+        assert_eq!(gemini_text(&finished).unwrap(), "");
+    }
+    for broken in [
+        json!({"candidates":[{"finishReason":"STOP","content":{"parts":"text"}}]}),
+        json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"inlineData":{}}]}}]}),
+        json!({"candidates":[]}),
+    ] {
+        assert!(matches!(
+            gemini_text(&broken).unwrap_err().code,
+            ErrorCode::InvalidProviderResponse
+        ));
+    }
+}

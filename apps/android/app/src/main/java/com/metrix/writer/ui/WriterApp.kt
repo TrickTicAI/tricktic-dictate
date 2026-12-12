@@ -123,8 +123,10 @@ private fun routeTitle(route: String): String = com.metrix.writer.ui.settings.Se
         val c = com.metrix.writer.ui.design.W.colors
         Scaffold(
             containerColor = c.canvas,
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                Box(Modifier.fillMaxWidth().background(c.canvas).statusBarsPadding()) {
+                Box(Modifier.fillMaxWidth().background(c.canvas)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     com.metrix.writer.ui.design.PageHeader(
                         title = if (stack.size > 1) routeTitle(stack.last()) else tabTitle(stack.first()),
                         onBack = if (stack.size > 1) ({ stack.removeAt(stack.lastIndex) }) else null,
@@ -140,7 +142,9 @@ private fun routeTitle(route: String): String = com.metrix.writer.ui.settings.Se
                     centerLabel = if (recording) "Stop and transcribe" else "Start dictation",
                     centerIcon = if (recording) "stop" else "mic", centerActive = recording,
                     onCenter = { if (recording) vm.finish() else { if (stack.first() != "Home" || stack.size > 1) navigate("Home"); start() } },
-                    modifier = Modifier.navigationBarsPadding(),
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                    ),
                 )
             },
         ) { padding ->
@@ -171,7 +175,7 @@ private fun routeTitle(route: String): String = com.metrix.writer.ui.settings.Se
         if (welcome) ProtectedAlertDialog(onDismissRequest = { welcome = false; vm.appearance.onboarding = true },
             icon = { WriterIcon("wave", Modifier.size(40.dp), MaterialTheme.colorScheme.primary) }, title = { Text("Your voice. Your words.") },
             text = { Column {
-                Text("Welcome to $PRODUCT_NAME. Record here, or use the floating control beside your usual keyboard. Speech runs on this phone unless you choose a cloud engine. Then try your first dictation.")
+                Text("Welcome to $PRODUCT_NAME. Record here, or use the floating control beside your usual keyboard. Choose online or offline speech recognition, then try your first dictation.")
                 LegalLinkRow(vm::notify)
             } },
             confirmButton = { TextButton(onClick = { welcome = false; vm.appearance.onboarding = true; stack.clear(); stack.add("Settings"); navigate("Settings/Setup") }) { Text("Set up $PRODUCT_NAME") } },

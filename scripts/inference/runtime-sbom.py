@@ -14,7 +14,7 @@ MAC_TEXT = json.loads((ROOT / 'scripts/inference/macos-sources.json').read_text(
 WIN_TEXT = json.loads((ROOT / 'scripts/inference/windows-text-source.json').read_text())
 PINS = [
     ('whisper-desktop', 'whisper-upstream', 'ggml-org/whisper.cpp', '371b5a7561823ab2bb32142d2751e35e7534727b'),
-    ('whisper-android', 'whisper-upstream', 'ggml-org/whisper.cpp', '927cfce34f31707e17f2bff35c349632fb9e2c3a'),
+    ('whisper-android', 'whisper-upstream', 'ggml-org/whisper.cpp', 'd1be6fde11ac6e0407606b4e42fe72d34add8037'),
     ('llama-text', 'llama-upstream', 'ggml-org/llama.cpp', MAC_TEXT['llama']['revision']),
     ('llama-text-windows', 'llama-upstream', 'ggml-org/llama.cpp', WIN_TEXT['llama']['revision']),
     ('nemo', 'nemo-upstream', 'NVIDIA/NeMo-Speech.cpp', '4f9676226f667d14608487df744f375db87127f8'),

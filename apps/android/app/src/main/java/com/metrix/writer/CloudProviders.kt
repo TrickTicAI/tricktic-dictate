@@ -23,6 +23,7 @@ data class CloudProvider(
 
 /** Curated capabilities, checked against primary API docs; access is checked separately per account. */
 object CloudProviders {
+    val recommendedPolish = CloudModel("mistralai/mistral-small-2603", "Mistral Small 4")
     val all = listOf(
         CloudProvider("gemini", "Gemini", DirectCloud.ORIGIN,
             listOf(CloudModel("gemini-3.8-flash", "Gemini 3.8 Flash"), CloudModel(GeminiClient.TRANSCRIBE_MODEL, "Gemini 3.5 Transcribe")),
@@ -43,7 +44,7 @@ object CloudProviders {
             "https://console.x.ai"),
         CloudProvider("openrouter", "OpenRouter", "https://openrouter.ai",
             emptyList(),
-            listOf(CloudModel("anthropic/claude-haiku-4.5", "Claude Haiku 4.5"), CloudModel("openai/gpt-6-luna", "GPT-6 Luna"), CloudModel("openai/gpt-5.6-luna", "GPT-5.6 Luna"),
+            listOf(recommendedPolish, CloudModel("anthropic/claude-haiku-4.5", "Claude Haiku 4.5"), CloudModel("openai/gpt-6-luna", "GPT-6 Luna"), CloudModel("openai/gpt-5.6-luna", "GPT-5.6 Luna"),
                 CloudModel("x-ai/grok-4.3", "Grok 4.3"), CloudModel("mistralai/mistral-medium-3-5", "Mistral Medium 3.5"),
                 CloudModel("inception/mercury-2.5", "Mercury 2.5")),
             "OpenRouter routes text models only. It cannot transcribe speech, so it is not offered as a dictation engine.",

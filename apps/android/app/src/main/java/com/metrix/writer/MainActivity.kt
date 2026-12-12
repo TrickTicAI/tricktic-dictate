@@ -1,11 +1,12 @@
 package com.metrix.writer
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.metrix.writer.ui.AppRequest
 import com.metrix.writer.ui.WriterApp
@@ -16,7 +17,8 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.protectTouches()
-        enableEdgeToEdge()
+        // Android 15+ enforces edge-to-edge for our target SDK. Opt in on 13 and 14 too.
+        if (Build.VERSION.SDK_INT < 35) WindowCompat.setDecorFitsSystemWindows(window, false)
         // A restored activity already handled its launching intent before recreation.
         if (savedInstanceState == null) request.value = requestOf(intent)
         setContent { WriterApp(viewModel(), initialRoute, request.value) }

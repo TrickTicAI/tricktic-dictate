@@ -291,6 +291,11 @@ pub enum ErrorCode {
     Interrupted,
     // Saved data reached its storage budget. Nothing is evicted; the user frees space.
     StorageFull,
+    // The saved recording is digital silence: the microphone sent no sound.
+    // Nothing is sent to a provider and a retry cannot help.
+    SilentRecording,
+    // The recording has sound, but the provider heard no words in it.
+    NoSpeech,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

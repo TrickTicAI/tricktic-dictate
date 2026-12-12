@@ -339,7 +339,9 @@
         "storage_failed",
         "unsupported_capability",
         "interrupted",
-        "storage_full"
+        "storage_full",
+        "silent_recording",
+        "no_speech"
       ]
     },
     "ErrorEnvelope": {

@@ -200,7 +200,7 @@ class ComplianceUiTest {
         Assert.assertEquals(dev, rows.any { it.startsWith("com.google.firebase:firebase-auth:") && it.endsWith("\tAndroid-SDK-License") })
         compose.onNodeWithTag("license-dependencies").performScrollTo().assert(hasText("androidx.compose.ui:ui:", substring = true))
         if (dev) compose.onNodeWithTag("license-dependencies").assert(hasText("com.google.firebase:firebase-auth:24.2.0 · Android SDK License", substring = true))
-        compose.onNodeWithText("whisper.cpp v1.9.4, including ggml · MIT").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("whisper.cpp v1.9.5, including ggml · MIT").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("base · ggml-base.bin", substring = true).performScrollTo().assertIsDisplayed()
         mapOf("Apache-2.0" to "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
             "LLVM-exception" to "LLVM Exceptions to the Apache 2.0 License",

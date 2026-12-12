@@ -231,8 +231,14 @@ impl Pipeline {
                     // returned by an adapter use its transient-error classification.
                     match tokio::spawn(async move {
                         let _permit = permit;
+                        // A recording the microphone sent no sound for is never
+                        // sent to a provider: there is nothing to transcribe.
+                        if crate::local_stt::silence::microphone_silent(&audio).await {
+                            return Err(silent_recording());
+                        }
                         tokio::time::timeout(timeout, adapter.transcribe(&audio, &options)).await
                             .unwrap_or_else(|_| Err(error(ErrorCode::ProviderTimeout, "Processing timed out; saved audio is available for retry.", true)))
+                            .and_then(|transcript| if transcript.raw_text.trim().is_empty() { Err(no_speech()) } else { Ok(transcript) })
                     }).await {
                         Ok(result) => {
                             may_retry = result.as_ref().err().is_some_and(|e| provider.automatic_retry(e));
@@ -419,6 +425,20 @@ impl Pipeline {
 
 fn retry_delay(attempt: u64, error: &ApiError) -> u64 {
     (if attempt <= 1 { 2_000_u64 } else { 5_000_u64 }).max(error.retry_after_ms.unwrap_or(0))
+}
+fn silent_recording() -> ApiError {
+    error(
+        ErrorCode::SilentRecording,
+        "The microphone sent no sound during this recording.",
+        false,
+    )
+}
+fn no_speech() -> ApiError {
+    error(
+        ErrorCode::NoSpeech,
+        "No speech was heard in this recording.",
+        false,
+    )
 }
 fn canceled_error() -> ApiError {
     error(

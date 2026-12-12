@@ -16,7 +16,7 @@ included. Builds, weights and speech stay outside the checkout.
 export WRITER_BENCH="$HOME/.local/share/metrix-writer/mw63"
 mkdir -p "$WRITER_BENCH"
 git clone https://github.com/ggml-org/whisper.cpp.git "$WRITER_BENCH/whisper.cpp"
-git -C "$WRITER_BENCH/whisper.cpp" switch --detach 927cfce34f31707e17f2bff35c349632fb9e2c3a
+git -C "$WRITER_BENCH/whisper.cpp" switch --detach d1be6fde11ac6e0407606b4e42fe72d34add8037
 python3 apps/android/benchmark/build.py \
   --source "$WRITER_BENCH/whisper.cpp" --output "$WRITER_BENCH/arm64" \
   --ndk "$ANDROID_HOME/ndk/28.2.13676358"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowUpRight, Check, ClipboardCheck, Copy, Download, Info, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Check, ClipboardCheck, Copy, Download, Info, MicOff, Play, RefreshCw, Trash2 } from 'lucide-react';
 import type { Job, Settings } from '@metrix-writer/contracts';
 import type { Recording } from '../../recorder';
 import type { SessionOwner } from '../desktop-session/runtime/owner';
@@ -26,6 +26,7 @@ import { isMac } from '../settings/platform';
 import { PRODUCT_SLUG } from '../../product';
 import { storageLevel, storageWarning, useStorageBudget } from '../settings/storageBudget';
 import { STORAGE_FULL } from '../desktop-session/runtime/storage-full';
+import { EMPTY_SHORT, emptyOutcome } from './emptyRecording';
 import './home.css';
 import { Reprocess } from './Reprocess';
 
@@ -514,6 +515,10 @@ function wordsOf(id: string | null, saved: HomeProps['jobs']['saved'], results: 
 function outcomeOf(flow: DictationFlow, integrated: boolean, words: number, accessibilityError: string, openAccessibility: () => void): ReactNode {
   if (flow.flow === 'failed' && flow.errorCode === STORAGE_FULL) {
     return <span className="dock-outcome danger"><AlertTriangle size={17} aria-hidden /> Storage is full — your audio is saved</span>;
+  }
+  const empty = flow.flow === 'failed' ? emptyOutcome(flow.errorCode) : null;
+  if (empty) {
+    return <span className="dock-outcome warn">{empty === 'silent_recording' ? <MicOff size={17} aria-hidden /> : <Info size={17} aria-hidden />} {EMPTY_SHORT[empty]}{empty === 'silent_recording' ? ' — check it and dictate again' : ''}</span>;
   }
   if (flow.flow === 'failed') {
     return <span className="dock-outcome danger"><AlertTriangle size={17} aria-hidden /> Couldn’t transcribe — your audio is saved</span>;

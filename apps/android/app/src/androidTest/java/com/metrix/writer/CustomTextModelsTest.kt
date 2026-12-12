@@ -59,6 +59,13 @@ class CustomTextModelsTest : AndroidTestCase() {
         assertNull(CustomTextModels.validate((1..CustomTextModels.LIMIT).map { CustomTextModel("openai", "model-$it") }))
     }
 
+    fun testFormerCustomMistralKeepsOtherModelsAndHasOnePolishingChoice() {
+        val models = """[{"provider":"openrouter","model":"mistralai/mistral-small-2603"},{"provider":"openai","model":"custom-text"}]"""
+        context.getSharedPreferences("custom-text-models", android.content.Context.MODE_PRIVATE).edit().putString("models", models).commit()
+        assertEquals(listOf(CustomTextModel("openai", "custom-text")), store.list())
+        assertEquals(1, CloudProviders.cleanupModels(context, "openrouter").count { it == CloudProviders.recommendedPolish })
+    }
+
     fun testAddedModelsSurviveAndUnreadableListReadsEmpty() {
         store.add("openrouter", "acme-labs/atlas-1.2")
         assertEquals(listOf("acme-labs/atlas-1.2"), CustomTextModels(context).forProvider("openrouter").map { it.model })

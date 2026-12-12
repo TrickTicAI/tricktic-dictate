@@ -20,6 +20,8 @@ import { directionFor, hereLabel, languageLabel, modelName, textModelName } from
 import { countWords } from './statistics';
 import { clockOf, dayLabel } from './SessionList';
 import { PRODUCT_SLUG } from '../../product';
+import { EMPTY_TITLE, emptyDetail, emptyOutcomeOfJob, retryHelps } from './emptyRecording';
+import { useRecordingMicrophone } from './useRecordingMicrophone';
 
 type View = 'result' | 'raw' | 'corrected' | 'cleaned';
 
@@ -144,6 +146,10 @@ export function TranscriptReader(props: TranscriptReaderProps) {
   const active = views.find((view) => view.id === props.view) ?? views[0];
   const language = result?.transcript.input_language ?? recording.language;
   const failed = job?.status.state === 'failed';
+  // Silence or no words: said calmly, and a retry is offered only where it can help.
+  const empty = emptyOutcomeOfJob(job);
+  const microphone = useRecordingMicrophone(empty === 'silent_recording' ? recording.id : null);
+  const transcribe = retryHelps(empty) ? props.onTranscribe : undefined;
   const attempts = history.length;
   const text = active?.text ?? '';
   const words = text ? countWords(text) : 0;
@@ -223,7 +229,7 @@ export function TranscriptReader(props: TranscriptReaderProps) {
       { kind: 'separator' as const },
       { label: 'Save text…', icon: Download, disabled: !value, run: () => saveText(value, id) },
       correctable && { label: 'Correct transcript', icon: PenLine, run: () => setCorrecting(true) },
-      !!props.onTranscribe && { label: 'Transcribe again', icon: RefreshCw, disabled: props.working, run: () => props.onTranscribe?.() },
+      !!transcribe && { label: 'Transcribe again', icon: RefreshCw, disabled: props.working, run: () => transcribe() },
     ];
   }
 
@@ -360,7 +366,16 @@ export function TranscriptReader(props: TranscriptReaderProps) {
             <div className="paper-line"><button type="button" className="button small" onClick={() => props.onView('raw')}>Use original transcript</button></div>
           )}
 
-          {failed && job.status.state === 'failed' && !props.working && (
+          {empty && !props.working && (
+            <div className="notice paper-notice" role="status">
+              {empty === 'silent_recording' ? <Mic size={18} aria-hidden /> : <Info size={18} aria-hidden />}
+              <div>
+                <strong>{EMPTY_TITLE[empty]}</strong>
+                {emptyDetail(empty, formatDuration(recording.duration), microphone)}
+              </div>
+            </div>
+          )}
+          {failed && !empty && job.status.state === 'failed' && !props.working && (
             <div className="notice alert paper-notice" role="alert">
               <AlertTriangle size={18} aria-hidden />
               <div>
@@ -437,16 +452,16 @@ export function TranscriptReader(props: TranscriptReaderProps) {
               </>
             ) : (
               <>
-                <button
+                {(!empty || transcribe) && <button
                   type="button"
-                  className={`button primary${props.working ? ' busy' : ''}`}
+                  className={`button ${empty ? '' : 'primary'}${props.working ? ' busy' : ''}`}
                   disabled={!props.onTranscribe || props.working}
                   title={props.onTranscribe ? undefined : props.unavailableReason}
                   onClick={() => props.onTranscribe?.()}
                 >
                   {props.working ? <><span className="spinner" aria-hidden /> Transcribing…</> : <><RefreshCw size={15} aria-hidden /> {job || props.attempted ? 'Transcribe again' : 'Transcribe'}</>}
-                </button>
-                {props.onOpenModels && !props.working && (
+                </button>}
+                {props.onOpenModels && !props.working && empty !== 'silent_recording' && (
                   <button type="button" className="button" onClick={props.onOpenModels}><Cpu size={15} aria-hidden /> Try another model</button>
                 )}
               </>

@@ -1531,3 +1531,105 @@ async fn startup_recovers_missing_automatic_attempts_from_the_authoritative_inde
     );
     assert!(!attempt(canceled.id).exists());
 }
+
+/// Gives a saved recording the 16 kHz PCM a native capture leaves beside it.
+async fn with_prepared_pcm(pipeline: &Pipeline, request: &TranscriptionRequest, pcm: &[u8]) {
+    let audio = pipeline
+        .recordings
+        .audio(request.recording_id)
+        .await
+        .unwrap();
+    let dir = audio.path.parent().unwrap();
+    tokio::fs::write(dir.join("prepared.pcm"), pcm)
+        .await
+        .unwrap();
+    tokio::fs::write(dir.join("prepared.json"), pcm.len().to_string())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_recording_the_microphone_sent_no_sound_for_never_reaches_the_provider() {
+    let temp = Temp::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let pipeline = transient_pipeline(temp.0.clone(), calls.clone(), 0, transient_error()).await;
+    let request = saved(&pipeline).await;
+    // Ten seconds of zeros with a few near-zero samples, as a waking headset sends.
+    let mut pcm = vec![0_u8; 320_000];
+    pcm[1000..1002].copy_from_slice(&7_i16.to_le_bytes());
+    pcm[9000..9002].copy_from_slice(&(-12_i16).to_le_bytes());
+    with_prepared_pcm(&pipeline, &request, &pcm).await;
+    let job = pipeline.jobs.submit(request).await.unwrap();
+    pipeline.run_pending().await.unwrap();
+    let JobStatus::Failed { error } = pipeline.jobs.get(job.id).await.unwrap().status else {
+        panic!("a silent recording must not succeed")
+    };
+    assert!(matches!(error.code, ErrorCode::SilentRecording));
+    assert!(!error.retryable);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // The saved audio stays.
+    assert!(pipeline
+        .recordings
+        .audio(job.request.recording_id)
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn a_quiet_room_is_not_mistaken_for_a_silent_microphone() {
+    let temp = Temp::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let pipeline = transient_pipeline(temp.0.clone(), calls.clone(), 0, transient_error()).await;
+    let request = saved(&pipeline).await;
+    let mut pcm = vec![0_u8; 320_000];
+    pcm[200_000..200_002].copy_from_slice(&400_i16.to_le_bytes());
+    with_prepared_pcm(&pipeline, &request, &pcm).await;
+    let job = pipeline.jobs.submit(request).await.unwrap();
+    pipeline.run_pending().await.unwrap();
+    assert!(matches!(
+        pipeline.jobs.get(job.id).await.unwrap().status,
+        JobStatus::Succeeded { .. }
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+struct EmptyFake;
+#[async_trait]
+impl TranscriptionProvider for EmptyFake {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ProviderId::Openai,
+            execution_location: ExecutionLocation::Cloud,
+            configured: true,
+            available: true,
+        }
+    }
+    async fn transcribe(
+        &self,
+        _: &SavedAudio,
+        _: &TranscriptionOptions,
+    ) -> Result<Transcript, ApiError> {
+        let JobStatus::Succeeded { result } = fixture().job.data.status else {
+            panic!()
+        };
+        Ok(Transcript {
+            raw_text: " \n".into(),
+            ..result.transcript
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_answer_with_no_words_is_no_speech_not_a_provider_fault() {
+    let temp = Temp::new();
+    let pipeline = Pipeline::open(temp.0.clone(), 1_000_000, vec![Arc::new(EmptyFake)])
+        .await
+        .unwrap();
+    let job = pipeline.jobs.submit(saved(&pipeline).await).await.unwrap();
+    pipeline.run_pending().await.unwrap();
+    let JobStatus::Failed { error } = pipeline.jobs.get(job.id).await.unwrap().status else {
+        panic!("an empty transcript is reported as no speech")
+    };
+    assert!(matches!(error.code, ErrorCode::NoSpeech));
+    assert!(!error.retryable);
+}

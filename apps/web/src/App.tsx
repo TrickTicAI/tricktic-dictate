@@ -37,6 +37,7 @@ import { useMotion } from './features/shell/motion';
 import { PRODUCT_NAME } from './product';
 import { STORAGE_FULL } from './features/desktop-session/runtime/storage-full';
 import { STORAGE_FULL_FAILURE } from './features/settings/storageBudget';
+import { emptyOutcome } from './features/home/emptyRecording';
 const VERSION = desktopConfig.version;
 const readSettingsSection = () => new URLSearchParams(location.search).get('settings') ?? 'general';
 const integrated = isTauri() || location.origin === 'https://writer.metrix.invalid';
@@ -104,7 +105,10 @@ function useDesktopJobs(_exportAudio: (id: string) => Promise<Blob>, owner?: Ses
   useEffect(() => session.jobs.subscribe(() => setSaved(Object.fromEntries(session.jobs.list().map(a => [a.id, a])))), [session]);
   useEffect(() => session.subscribe(event => { if (event.kind === 'snapshot') setSnapshot(event); }), [session]);
   const failure = snapshot.state === 'error' && snapshot.session_id
-    ? { [snapshot.session_id]: snapshot.error_code === STORAGE_FULL ? STORAGE_FULL_FAILURE : `Session failed (${snapshot.error_code}). Saved audio and previous text remain available; retry when ready.` }
+    ? { [snapshot.session_id]: snapshot.error_code === STORAGE_FULL ? STORAGE_FULL_FAILURE
+      // The reader explains an empty dictation itself; it is not an error line.
+      : emptyOutcome(snapshot.error_code) ? ''
+      : `Session failed (${snapshot.error_code}). Saved audio and previous text remain available; retry when ready.` }
     : {};
   const active = ['requesting', 'capturing', 'saving', 'queued', 'transcribing'].includes(snapshot.state);
   return {
@@ -387,7 +391,9 @@ function Workspace({ owner, useJobs }: { owner?: SessionOwner; useJobs: typeof u
     sessionId: snapshot?.session_id ?? null,
     transcript: practiceJob?.status.state === 'succeeded' ? practiceJob.status.result.transcript.raw_text : null,
     problem: snapshot?.state === 'error'
-      ? (snapshot.session_id && transcription.errors[snapshot.session_id]) || 'The dictation did not finish. Saved audio is kept.'
+      ? emptyOutcome(snapshot.error_code) === 'silent_recording' ? 'No sound from your microphone. Check it and try again.'
+      : emptyOutcome(snapshot.error_code) === 'no_speech' ? 'No speech was heard. Try again when you are ready.'
+      : (snapshot.session_id && transcription.errors[snapshot.session_id]) || 'The dictation did not finish. Saved audio is kept.'
       : availabilityReason ?? capabilityAlert ?? null,
     levels: guideLevels,
     start,

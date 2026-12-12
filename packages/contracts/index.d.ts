@@ -24,7 +24,9 @@ export type ErrorCode =
   | "storage_failed"
   | "unsupported_capability"
   | "interrupted"
-  | "storage_full";
+  | "storage_full"
+  | "silent_recording"
+  | "no_speech";
 /**
  * This interface was referenced by `ContractCatalog`'s JSON-Schema
  * via the `definition` "CleanupPolicy".

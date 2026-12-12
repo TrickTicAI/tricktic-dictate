@@ -430,12 +430,24 @@ fn status(app: &tauri::AppHandle) -> (Status, bool) {
                 Status::Working
             }
         }
+        // No sound or no words is an answer the panel gives, not a failure
+        // to chase from the tray.
+        Some("error") if empty_outcome(&snapshot) => Status::Ready,
         Some("error") if state.dismissed.lock().unwrap().as_ref() != Some(&session) => {
             Status::Failed
         }
         _ => Status::Ready,
     };
     (status, snapshot["audio_saved"] == true)
+}
+
+/// A dictation that ended with nothing to transcribe: the microphone sent no
+/// sound, or no words were heard. Its audio is kept and nothing failed.
+fn empty_outcome(snapshot: &serde_json::Value) -> bool {
+    matches!(
+        snapshot["error_code"].as_str(),
+        Some("silent_recording" | "no_speech")
+    )
 }
 
 /// Draws `look` at the size the notification area or the menu bar wants now,
@@ -1971,6 +1983,21 @@ mod tests {
         CleanupResult, Correction, ExecutionLocation, Transcript, TranscriptionRequest,
         TranscriptionResult,
     };
+
+    #[test]
+    fn an_empty_dictation_is_not_a_failure_for_the_tray() {
+        for code in ["silent_recording", "no_speech"] {
+            assert!(empty_outcome(
+                &serde_json::json!({"state":"error","error_code":code})
+            ));
+        }
+        for code in ["invalid_provider_response", "storage_full"] {
+            assert!(!empty_outcome(
+                &serde_json::json!({"state":"error","error_code":code})
+            ));
+        }
+        assert!(!empty_outcome(&serde_json::json!({"state":"error"})));
+    }
 
     fn job(raw: &str, cleanup: CleanupResult) -> metrix_writer_api::transcription::Job {
         let selection = ModelSelection {

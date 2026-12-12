@@ -269,7 +269,12 @@ private val POLISH_CHECKS = listOf(
                 }, icon = "key", trailing = { StatusChip("Needed", Tone.Attention) })
                 CloudProviders.cleanupModels(context, provider.id).forEach { model ->
                     val id = "${provider.id}/${model.id}"
-                    RadioRow(model.name, if (model.id in added) "Added by you" else null, current == id, {
+                    val detail = when {
+                        model == CloudProviders.recommendedPolish -> "Recommended for polishing dictation"
+                        model.id in added -> "Added by you"
+                        else -> null
+                    }
+                    RadioRow(model.name, detail, current == id, {
                         if (state.actionBusy) return@RadioRow
                         if (configured) vm.action {
                             prefs.save(id, "cleaned", prefs.cleanupReasoning()); vm.notify("Polished with ${Polishing.modelLabel(id)}.")

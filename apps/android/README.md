@@ -102,7 +102,7 @@ Install missing SDK packages explicitly using your installed `sdkmanager`; no
 script accepts licenses, wipes AVDs or installs system packages silently.
 
 Set `WRITER_WHISPER_SOURCE` to a read-only whisper.cpp checkout at
-`927cfce34f31707e17f2bff35c349632fb9e2c3a` (see `benchmark/assets.json`).
+`d1be6fde11ac6e0407606b4e42fe72d34add8037` (see `benchmark/assets.json`).
 The Gradle build verifies this revision; model weights stay outside source.
 
 From a fresh repository worktree:

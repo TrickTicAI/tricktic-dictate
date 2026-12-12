@@ -86,17 +86,17 @@
       "type": "library",
       "bom-ref": "whisper-android",
       "name": "ggml-org/whisper.cpp",
-      "version": "927cfce34f31707e17f2bff35c349632fb9e2c3a",
+      "version": "d1be6fde11ac6e0407606b4e42fe72d34add8037",
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ggml-org/whisper.cpp/tree/927cfce34f31707e17f2bff35c349632fb9e2c3a"
+          "url": "https://github.com/ggml-org/whisper.cpp/tree/d1be6fde11ac6e0407606b4e42fe72d34add8037"
         }
       ],
       "properties": [
         {
           "name": "writer:git-tree",
-          "value": "db312954f67ca741569ac3a889a9ff329e51d952"
+          "value": "6fe2755682242a5c01aba65a22b3c0305d747841"
         },
         {
           "name": "writer:binary-attribution",
@@ -144,7 +144,7 @@
       "type": "library",
       "bom-ref": "whisper-android:ggml",
       "name": "ggml",
-      "version": "5b80b54d27a479724e5ee85badf0cbda9eec7f49",
+      "version": "f9ac573f5aefe1259135fe0b617fa7ff302fa4a0",
       "properties": [
         {
           "name": "writer:version-scheme",

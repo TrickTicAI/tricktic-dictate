@@ -293,7 +293,8 @@ test('the last screen recommends launching at login, maps the settings, and comp
 
   await expect(page.getByText('Settings → Shortcuts')).toBeVisible();
   await expect(page.getByText('Settings → Speech engine')).toBeVisible();
-  await expect(page.getByText('Settings → Modes')).toBeVisible();
+  await expect(page.getByText('Settings → Modes', { exact: true })).toBeVisible();
+  await expect(page.getByText(/We recommend Mistral Small 4 on OpenRouter/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Start using TrickTic Dictate' }).click();
   await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible();
