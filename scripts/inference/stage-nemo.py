@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Stage pinned NeMo sources with Writer's private speech-worker protocol.
-Initialize ggml and third_party/cpp-httplib in --source first. This stages their
-exact gitlinks; builds and artifact publication belong to the runtime package gate.
+Initialize ggml in --source first; this stages its exact gitlink. cpp-httplib is
+staged from --httplib-source at the revision pinned in nemo-httplib-source.json
+instead of NeMo's gitlink (0.50.1, CVE-2026-102944/-103930). Builds and artifact
+publication belong to the runtime package gate.
 """
 import argparse
 import hashlib
 import io
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +22,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--httplib-source", type=Path, required=True,
+                        help="cpp-httplib Git clone containing the pinned revision")
     args = parser.parse_args()
+    pin = json.loads((ROOT / "scripts/inference/nemo-httplib-source.json").read_text())
     args.output.mkdir(parents=True, exist_ok=False)
     archive = subprocess.check_output(["git", "-C", str(args.source), "archive", REVISION])
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -27,16 +33,24 @@ def main():
     # Archive the exact gitlinks, never an arbitrary checked-out submodule head.
     submodules = {}
     for name in ["ggml", "third_party/cpp-httplib"]:
-        revision = subprocess.check_output(
-            ["git", "-C", str(args.source), "rev-parse", f"{REVISION}:{name}"],
-            text=True).strip()
+        if name == "third_party/cpp-httplib":
+            revision, repository = pin["revision"], args.httplib_source
+        else:
+            revision = subprocess.check_output(
+                ["git", "-C", str(args.source), "rev-parse", f"{REVISION}:{name}"],
+                text=True).strip()
+            repository = args.source / name
         archive = subprocess.check_output(
-            ["git", "-C", str(args.source / name), "archive", revision])
+            ["git", "-C", str(repository), "archive", revision])
         destination = args.output / name
         destination.mkdir(parents=True, exist_ok=True)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(destination, filter="data")
         submodules[name] = revision
+    staged = args.output / "third_party/cpp-httplib"
+    for name, expected in [("httplib.h", pin["sha256"]), ("LICENSE", pin["license_sha256"])]:
+        if hashlib.sha256((staged / name).read_bytes()).hexdigest() != expected:
+            raise ValueError("Staged cpp-httplib differs from its pin: " + name)
     source = args.output / "server/http/http_server.cpp"
     text = source.read_text()
     original = hashlib.sha256(source.read_bytes()).hexdigest()

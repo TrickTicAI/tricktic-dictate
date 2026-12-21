@@ -186,7 +186,24 @@ void get_req_parameters(const Request & req, whisper_params & params)''')
     new = 'const int n_take1 = can_take1 ? std::min<int>(max_prompt_ctx - n_take0 - 1, prompt_past1.size()) : 0;'
     if decode.count(old) != 1:
         raise ValueError('Pinned prompt budget context changed')
-    decoder.write_text(decode.replace(old, new))
+    decode = decode.replace(old, new)
+    # CVE-2026-150756: a negative offset_ms (whisper-server offset_t) indexes the
+    # mel buffer before its start. Carries upstream PR ggml-org/whisper.cpp#4256
+    # (unmerged; no fixed release) and the same guard for the parallel path.
+    for old, new in [
+        ('    result_all.clear();\n\n    if (n_samples > 0) {',
+         '    result_all.clear();\n\n    if (params.offset_ms < 0) {\n'
+         '        WHISPER_LOG_ERROR("%s: offset_ms must be non-negative (got %d), refusing to read out of bounds\\n", __func__, params.offset_ms);\n'
+         '        return -1;\n    }\n\n    if (n_samples > 0) {'),
+        ('    const int offset_samples = (WHISPER_SAMPLE_RATE*params.offset_ms)/1000;',
+         '    if (params.offset_ms < 0) {\n'
+         '        WHISPER_LOG_ERROR("%s: offset_ms must be non-negative (got %d)\\n", __func__, params.offset_ms);\n'
+         '        return -1;\n    }\n'
+         '    const int offset_samples = (WHISPER_SAMPLE_RATE*params.offset_ms)/1000;')]:
+        if decode.count(old) != 1:
+            raise ValueError('Pinned offset guard context changed')
+        decode = decode.replace(old, new)
+    decoder.write_text(decode)
     source.write_text(text)
     (source.parent/'httplib.h').write_bytes(httplib)
     spec=importlib.util.spec_from_file_location('writer_checkpoints',ROOT/'scripts/inference/encoder-checkpoints.py')

@@ -11,7 +11,7 @@ import { previewNotices } from './notices.mjs';
 import { desktopSignInConfig, googleSignInEnv } from './security-artifact.mjs';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = 'x86_64-pc-windows-msvc';
-const help = 'macOS: pnpm desktop:installer [--resources <verified Apple Silicon runtime directory> [--ffmpeg-source <ffmpeg-8.0.3.tar.xz>]] [--google-sign-in <private config>] [--check] [--release [--developer-id]] (first run pnpm desktop:signing:setup; --developer-id signs, notarizes and staples: docs/features/macos-release.md#developer-id-notarization-mw-54)\nWindows: pnpm desktop:installer --resources <directory containing runtime/ and notices/> [--ffmpeg-source <ffmpeg-8.0.3.tar.xz>] [--google-sign-in <private config>] [--check] [--release [--without-authenticode]]\nSetup: docs/features/tauri-desktop.md#repeatable-windows-installer';
+const help = 'macOS: pnpm desktop:installer [--resources <verified Apple Silicon runtime directory> [--ffmpeg-source <ffmpeg-<pinned version>.tar.xz>]] [--google-sign-in <private config>] [--check] [--release [--developer-id]] (first run pnpm desktop:signing:setup; --developer-id signs, notarizes and staples: docs/features/macos-release.md#developer-id-notarization-mw-54)\nWindows: pnpm desktop:installer --resources <directory containing runtime/ and notices/> [--ffmpeg-source <ffmpeg-<pinned version>.tar.xz>] [--google-sign-in <private config>] [--check] [--release [--without-authenticode]]\nSetup: docs/features/tauri-desktop.md#repeatable-windows-installer';
 const args = process.argv.slice(2);
 let source, ffmpegSource, signInConfig, check = false, release = false, withoutAuthenticode = false, developerIdRelease = false;
 const env = { ...process.env };

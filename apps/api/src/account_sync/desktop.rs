@@ -23,7 +23,8 @@ fn kind_name(kind: &ModeKind) -> String {
         .unwrap_or_default()
 }
 
-/// The Super profile whose polishing instructions sync: the builtin `super`
+/// The Super profile whose polishing instructions and text model sync (the
+/// model since the owner's decision of 2026-12-21): the builtin `super`
 /// profile, else the first Super-kind profile. Load and store use the same
 /// choice so a synced value lands where the next export reads it.
 fn super_profile(settings: &ModeSettings) -> Option<usize> {
@@ -49,6 +50,8 @@ impl Stores for DesktopStores {
                     instructions: settings.profiles[index].instructions.clone(),
                     formatting: settings.profiles[index].formatting.clone(),
                 });
+                let super_model = super_profile(&settings)
+                    .and_then(|index| settings.profiles[index].text_model.clone());
                 Some(Modes {
                     active: settings.active.clone(),
                     profiles: settings
@@ -57,6 +60,7 @@ impl Stores for DesktopStores {
                         .map(|p| (p.id.clone(), kind_name(&p.kind)))
                         .collect(),
                     super_polish,
+                    super_model,
                 })
             }
             None => None,
@@ -81,7 +85,11 @@ impl Stores for DesktopStores {
             let active_changed = before.modes.as_ref().map(|m| &m.active) != Some(&next.active);
             let polish_changed = before.modes.as_ref().and_then(|m| m.super_polish.as_ref())
                 != next.super_polish.as_ref();
-            if active_changed || polish_changed {
+            // The Super profile's model follows the synced `cleanup` model
+            // (owner's decision, 2026-12-21), in the same journaled write as its wording.
+            let model_changed = before.modes.as_ref().and_then(|m| m.super_model.as_ref())
+                != next.super_model.as_ref();
+            if active_changed || polish_changed || model_changed {
                 let mut settings = service.settings().await?;
                 if active_changed
                     && settings.active != next.active
@@ -105,6 +113,25 @@ impl Stores for DesktopStores {
                                 retry_after_ms: None,
                             });
                         }
+                    }
+                }
+                if model_changed {
+                    let Some(index) = super_profile(&settings) else {
+                        return Err(ApiError {
+                            code: ErrorCode::IdempotencyConflict,
+                            message: "This mode changed. Reload before saving.".into(),
+                            retryable: false,
+                            retry_after_ms: None,
+                        });
+                    };
+                    let profile = &mut settings.profiles[index];
+                    profile.text_model = next.super_model.clone();
+                    // A backup that is now the chosen model adds nothing, and a
+                    // mode cannot be saved that way.
+                    if profile.fallback_model.is_some()
+                        && profile.fallback_model == profile.text_model
+                    {
+                        profile.fallback_model = None;
                     }
                 }
                 service.save(settings).await?;
@@ -169,6 +196,8 @@ impl Capabilities for DesktopCapabilities {
         match model.provider {
             // Local text models are set up per device; a restored choice waits for that.
             ProviderId::Local => Readiness::ModelNotInstalled,
+            // It also becomes the Super profile's model, which a mode save checks.
+            _ if !crate::cleanup::modes::assignable(model) => Readiness::UnknownModel,
             ref provider if self.key(provider) => Readiness::Ready,
             _ => Readiness::MissingKey,
         }

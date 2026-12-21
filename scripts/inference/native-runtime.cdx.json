@@ -156,17 +156,17 @@
       "type": "library",
       "bom-ref": "llama-text",
       "name": "ggml-org/llama.cpp",
-      "version": "dbe4c3ed42343f0a7ba0fd7e808ffeaca404d29f",
+      "version": "03813c56e47f6cd7a9b9bc2ad8edcebed88ce342",
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ggml-org/llama.cpp/tree/dbe4c3ed42343f0a7ba0fd7e808ffeaca404d29f"
+          "url": "https://github.com/ggml-org/llama.cpp/tree/03813c56e47f6cd7a9b9bc2ad8edcebed88ce342"
         }
       ],
       "properties": [
         {
           "name": "writer:git-tree",
-          "value": "44e40d9649cd95624ad13411c8acab90a6ec931c"
+          "value": "febb8709ee9a2511e62b498c0acaf8adfc0ef0e1"
         },
         {
           "name": "writer:binary-attribution",
@@ -190,11 +190,11 @@
       "type": "file",
       "bom-ref": "llama-text:vendor/cpp-httplib/httplib.cpp",
       "name": "ggml-org/llama.cpp/vendor/cpp-httplib/httplib.cpp",
-      "version": "78154476367fd2c3f64630bf30663643155a8fd4",
+      "version": "094154eb9f3cfe5ab2920f7631efd7391db34057",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fcfda708677cdde638fa5789bad0303bb60429bdd32a87c84a81def2bf3550b"
+          "content": "5c2a33f6ca133a5a2b2d11fccf44cc732db5ed28509b8e8d248c6d60bf0e6578"
         }
       ]
     },
@@ -202,11 +202,11 @@
       "type": "file",
       "bom-ref": "llama-text:vendor/cpp-httplib/httplib.h",
       "name": "ggml-org/llama.cpp/vendor/cpp-httplib/httplib.h",
-      "version": "283fa1387693a32bb9c9e80e72a5f967f37eb666",
+      "version": "fc9d004bef9ba02995452d9d3793658f0e86ebc1",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a6ae65e2518407789a36c10623be16808cd7419ddf87f251a77741532977a4a"
+          "content": "e429287b670e2ccac0b32d14561db53dc52a68a65cbfa455c86993c3410e2c64"
         }
       ]
     },
@@ -214,11 +214,11 @@
       "type": "file",
       "bom-ref": "llama-text:vendor/miniaudio/miniaudio.h",
       "name": "ggml-org/llama.cpp/vendor/miniaudio/miniaudio.h",
-      "version": "c6d493ee81f553b8dd584e402453f130c20e0546",
+      "version": "b8f61372d97c88b54b97227a5d1d60902726b8e4",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac7af4de748b7e26b777f37e01cee313a308a7296a3eb080e2906b320cc55c89"
+          "content": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e"
         }
       ]
     },
@@ -226,7 +226,7 @@
       "type": "library",
       "bom-ref": "llama-text:ggml",
       "name": "ggml",
-      "version": "55cf4550f1864c912b5bd5a613719275e9fd5239",
+      "version": "ace6ad30265acc3e2a828ba047daab74c2203cd9",
       "properties": [
         {
           "name": "writer:version-scheme",
@@ -238,17 +238,17 @@
       "type": "library",
       "bom-ref": "llama-text-windows",
       "name": "ggml-org/llama.cpp",
-      "version": "50518b64c6f2191a116d2760042f106c4b3387d7",
+      "version": "03813c56e47f6cd7a9b9bc2ad8edcebed88ce342",
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ggml-org/llama.cpp/tree/50518b64c6f2191a116d2760042f106c4b3387d7"
+          "url": "https://github.com/ggml-org/llama.cpp/tree/03813c56e47f6cd7a9b9bc2ad8edcebed88ce342"
         }
       ],
       "properties": [
         {
           "name": "writer:git-tree",
-          "value": "a1b7d0ffd7c66e672d46071974546c0acbca214c"
+          "value": "febb8709ee9a2511e62b498c0acaf8adfc0ef0e1"
         },
         {
           "name": "writer:binary-attribution",
@@ -308,7 +308,7 @@
       "type": "library",
       "bom-ref": "llama-text-windows:ggml",
       "name": "ggml",
-      "version": "e3422346f71538d8f2b51e256af5e315a3930dfb",
+      "version": "ace6ad30265acc3e2a828ba047daab74c2203cd9",
       "properties": [
         {
           "name": "writer:version-scheme",
@@ -618,11 +618,11 @@
       "type": "file",
       "bom-ref": "scripts/inference/stage-whisper.py",
       "name": "scripts/inference/stage-whisper.py",
-      "version": "cc9cdc0f9e98ebbde0e08a2be3c9327960f5219bb64ddf36b927195cb57e5cb1",
+      "version": "46a0e9ebc5e2f9486b31082de1797218aa03aef327643d273af17e5c5da2b012",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc9cdc0f9e98ebbde0e08a2be3c9327960f5219bb64ddf36b927195cb57e5cb1"
+          "content": "46a0e9ebc5e2f9486b31082de1797218aa03aef327643d273af17e5c5da2b012"
         }
       ]
     },
@@ -714,11 +714,11 @@
       "type": "file",
       "bom-ref": "scripts/inference/stage-nemo.py",
       "name": "scripts/inference/stage-nemo.py",
-      "version": "0885658d5ef3a498a62b7a647a929872c8bc9d1a65c4f30625dc8b7ea6457362",
+      "version": "35d6c111896f85db502a4c4b2847ca75bf0734a3183a149638d475f7e9881aeb",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0885658d5ef3a498a62b7a647a929872c8bc9d1a65c4f30625dc8b7ea6457362"
+          "content": "35d6c111896f85db502a4c4b2847ca75bf0734a3183a149638d475f7e9881aeb"
         }
       ]
     },
@@ -731,6 +731,18 @@
         {
           "alg": "SHA-256",
           "content": "54719018d2fbfc4fcb7c123f128111d1522ec4a228740d6ef9cb1e8a4207cb32"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "scripts/inference/nemo-httplib-source.json",
+      "name": "scripts/inference/nemo-httplib-source.json",
+      "version": "f4f54174dd99f5ececd82527a56ba72eee3a70385c0a555519098e254a93ba43",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f4f54174dd99f5ececd82527a56ba72eee3a70385c0a555519098e254a93ba43"
         }
       ]
     },
@@ -762,6 +774,32 @@
     },
     {
       "type": "library",
+      "bom-ref": "nemo:cpp-httplib",
+      "name": "yhirose/cpp-httplib",
+      "version": "0.72.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/yhirose/cpp-httplib/tree/573302761d94ac186b892938e112fec4e337f6da"
+        }
+      ],
+      "properties": [
+        {
+          "name": "writer:git-revision",
+          "value": "573302761d94ac186b892938e112fec4e337f6da"
+        },
+        {
+          "name": "writer:header-sha256",
+          "value": "f80415b523826eba32ce12cbcea998e90b0af70074216335baa1b61c677e5ed6"
+        },
+        {
+          "name": "writer:replaces",
+          "value": "nemo:third_party/cpp-httplib"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "llama-text-windows:miniaudio",
       "name": "mackron/miniaudio",
       "version": "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6",
@@ -786,11 +824,11 @@
       "type": "file",
       "bom-ref": "scripts/inference/windows-text-source.json",
       "name": "scripts/inference/windows-text-source.json",
-      "version": "bb97fe26cee8e08eaa8d54373f917e0fa6273e34ab2a7de782624706fc8f884f",
+      "version": "97f5946e0c4e3f18695dec52c64bcc5ef6b45dc87a3d2e1acaed640c8ed4b767",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bb97fe26cee8e08eaa8d54373f917e0fa6273e34ab2a7de782624706fc8f884f"
+          "content": "97f5946e0c4e3f18695dec52c64bcc5ef6b45dc87a3d2e1acaed640c8ed4b767"
         }
       ]
     },
@@ -810,17 +848,17 @@
       "type": "library",
       "bom-ref": "llama-text:miniaudio",
       "name": "mackron/miniaudio",
-      "version": "dc3b628ddf25dbf7bdc6d39035240d9d933617af",
+      "version": "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6",
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/mackron/miniaudio/tree/dc3b628ddf25dbf7bdc6d39035240d9d933617af"
+          "url": "https://github.com/mackron/miniaudio/tree/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6"
         }
       ],
       "properties": [
         {
           "name": "writer:header-sha256",
-          "value": "bae77adc1ed1175f01b444e188e0758560eca815118e12803aa879a12d6642b7"
+          "value": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e"
         },
         {
           "name": "writer:license-sha256",
@@ -836,11 +874,11 @@
       "type": "file",
       "bom-ref": "scripts/inference/macos-sources.json",
       "name": "scripts/inference/macos-sources.json",
-      "version": "ca11a8deedce2c4072d1187b5dab810d93b78fb9eaf19bec1e42332e3f0ce692",
+      "version": "7aab043332dc4b26e96be60ff166d461dd1a742d270e0930f798d1d7fc49590b",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca11a8deedce2c4072d1187b5dab810d93b78fb9eaf19bec1e42332e3f0ce692"
+          "content": "7aab043332dc4b26e96be60ff166d461dd1a742d270e0930f798d1d7fc49590b"
         }
       ]
     },
@@ -860,11 +898,11 @@
       "type": "file",
       "bom-ref": "scripts/inference/build-macos-text.py",
       "name": "scripts/inference/build-macos-text.py",
-      "version": "3b418b77deeb68bbfee205102870db416e2fbf0462e5f3c06ce2d0c597144789",
+      "version": "fbaf408ff21b40111a05e469ff383655c2c5b9b2b603c33c5fabf243519394af",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b418b77deeb68bbfee205102870db416e2fbf0462e5f3c06ce2d0c597144789"
+          "content": "fbaf408ff21b40111a05e469ff383655c2c5b9b2b603c33c5fabf243519394af"
         }
       ]
     },
@@ -884,15 +922,15 @@
       "type": "library",
       "bom-ref": "ffmpeg",
       "name": "FFmpeg",
-      "version": "8.0.3",
+      "version": "8.0.4",
       "properties": [
         {
           "name": "writer:source-archive-sha256",
-          "value": "6136812ea6d4e68bdba27e33c2a94382711cdf4f8602ffef056ff792bd6f9818"
+          "value": "4ac09a40b68b0d5328c195b264ed92021d821bfc26dfba80c3be25c47aec2e3a"
         },
         {
           "name": "writer:source-url",
-          "value": "https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz"
+          "value": "https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz"
         },
         {
           "name": "writer:verified-release-signer",
@@ -1105,10 +1143,12 @@
         "nemo:vcpkg",
         "nemo:sentencepiece",
         "nemo:miniaudio",
+        "nemo:cpp-httplib",
         "nemo:parakeet.cpp",
         "runtime/whisper/writer-auth.h",
         "scripts/inference/stage-nemo.py",
-        "scripts/desktop/patch-nemo-utf8.ps1"
+        "scripts/desktop/patch-nemo-utf8.ps1",
+        "scripts/inference/nemo-httplib-source.json"
       ]
     },
     {

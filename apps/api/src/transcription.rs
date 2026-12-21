@@ -49,7 +49,7 @@ pub enum OutputLanguage {
     Translate { language: TextLanguage },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderId {
     Openai,
@@ -70,7 +70,7 @@ pub enum ExecutionLocation {
     SelfHostedServer,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSelection {
     pub provider: ProviderId,

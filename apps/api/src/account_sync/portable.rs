@@ -3,7 +3,10 @@
 //! Only the contract's allowlist crosses: languages, the transcription and
 //! cleanup selections, the active mode's kind, the Super profile's polishing
 //! instructions and writing preferences, the theme's light/dark kind and
-//! dictionary entries with stable IDs. Microphones, runtime choices, paths,
+//! dictionary entries with stable IDs. On the desktop the `cleanup` model is
+//! also the Super profile's text model (the owner's decision of 2026-12-21: the
+//! polish model picked on one device becomes the Super mode model on his other
+//! computers); see [`local_setting`] and [`apply_settings`]. Microphones, runtime choices, paths,
 //! shortcuts, panel placement, other profiles' prompts and keys never appear here.
 //! Applying a value never downloads a model, calls a provider or inserts text:
 //! a value this device cannot use yet is kept, unapplied, in the shadow store.
@@ -19,8 +22,9 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// The Super profile's portable face: its polishing instructions and the
-/// writing preferences the Modes page edits (MW-SETTINGS-8). Prompt versions,
-/// models and speeds stay on their own device.
+/// writing preferences the Modes page edits (MW-SETTINGS-8). Its text model
+/// travels separately as [`Modes::super_model`] through the `cleanup` field;
+/// prompt versions, the fallback model and speeds stay on their own device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuperPolish {
     pub instructions: String,
@@ -35,6 +39,11 @@ pub struct Modes {
     pub profiles: Vec<(String, String)>,
     #[serde(default)]
     pub super_polish: Option<SuperPolish>,
+    /// The Super profile's text model. Meaningful only when `super_polish` is
+    /// set (a Super profile exists). Since the owner's decision of 2026-12-21 it
+    /// syncs through the `cleanup` field instead of staying on this device.
+    #[serde(default)]
+    pub super_model: Option<ModelSelection>,
 }
 
 /// The existing stores' portable-relevant state, read together.
@@ -140,6 +149,35 @@ fn local_model(model: &Model) -> Option<ModelSelection> {
     Some(selection)
 }
 
+/// The Super profile's text model, when this device has a Super profile and it
+/// names one.
+fn super_model(local: &Local) -> Option<&ModelSelection> {
+    let modes = local.modes.as_ref()?;
+    modes.super_polish.as_ref()?;
+    modes.super_model.as_ref()
+}
+
+/// One-time alignment for devices that synced `cleanup` before it also carried
+/// the Super profile's model: the Super profile takes the cleanup model this
+/// device already has, so the first export after the update stays the value
+/// the other devices already hold instead of pushing this device's older
+/// Super model over it. `None` when nothing changes or the model is not usable
+/// here (it is then left alone, as an unusable synced value would be).
+pub fn link_super_model(local: &Local, caps: &dyn Capabilities) -> Option<Local> {
+    let CleanupPolicy::Enabled { selection } = &local.settings.transcription.cleanup else {
+        return None;
+    };
+    let modes = local.modes.as_ref()?;
+    modes.super_polish.as_ref()?;
+    if modes.super_model.as_ref() == Some(selection) || caps.cleanup(selection) != Readiness::Ready
+    {
+        return None;
+    }
+    let mut linked = local.clone();
+    linked.modes.as_mut()?.super_model = Some(selection.clone());
+    Some(linked)
+}
+
 /// This device's own value for a setting, before any shadow.
 pub fn local_setting(local: &Local, theme: Option<&Theme>, key: SettingKey) -> Option<Setting> {
     let t = &local.settings.transcription;
@@ -158,10 +196,16 @@ pub fn local_setting(local: &Local, theme: Option<&Theme>, key: SettingKey) -> O
             let (_, kind) = modes.profiles.iter().find(|(id, _)| *id == modes.active)?;
             Setting::DictationMode(kind.clone())
         }
+        // Off stays Off. Otherwise the Super profile's text model is the
+        // portable polish model when it has one (owner's decision, 2026-12-21), so a
+        // Super-mode change here reaches the other devices and an applied
+        // cleanup value reads back unchanged; else the transcript cleanup model.
         SettingKey::Cleanup => Setting::Cleanup(match &t.cleanup {
             CleanupPolicy::Off {} => PCleanup::Off,
             CleanupPolicy::Enabled { selection } => PCleanup::Enabled {
-                selection: portable_model(selection)?,
+                selection: super_model(local)
+                    .and_then(portable_model)
+                    .or_else(|| portable_model(selection))?,
                 reasoning: "provider_default".into(),
             },
         }),
@@ -382,6 +426,8 @@ pub fn apply_settings(
                 }
                 None => Outcome::Preserved(Reason::Unsupported),
             },
+            // Turning cleanup off leaves the Super profile's model as it is:
+            // Super mode still needs a model, and Off carries none to set.
             Setting::Cleanup(PCleanup::Off) => {
                 out.local.settings.transcription.cleanup = CleanupPolicy::Off {};
                 Outcome::Applied
@@ -391,6 +437,14 @@ pub fn apply_settings(
                 reasoning,
             }) => match local_model(selection).map(|m| (caps.cleanup(&m), m)) {
                 Some((Readiness::Ready, model)) => {
+                    // The same usable model also becomes the Super profile's
+                    // (owner's decision, 2026-12-21). An unusable one is kept above
+                    // without touching either.
+                    if let Some(modes) = out.local.modes.as_mut() {
+                        if modes.super_polish.is_some() {
+                            modes.super_model = Some(model.clone());
+                        }
+                    }
                     out.local.settings.transcription.cleanup =
                         CleanupPolicy::Enabled { selection: model };
                     if reasoning == "provider_default" {

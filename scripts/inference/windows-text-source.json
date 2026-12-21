@@ -1,15 +1,15 @@
 {
   "llama": {
-    "tag": "b12556",
-    "revision": "50518b64c6f2191a116d2760042f106c4b3387d7",
+    "tag": "b12658",
+    "revision": "03813c56e47f6cd7a9b9bc2ad8edcebed88ce342",
     "source_url": "https://github.com/ggml-org/llama.cpp",
-    "reason": "b12556 includes the upstream fixes for CVE-2026-119052 (b11935) and CVE-2026-133710 (b12556)."
+    "reason": "b12658 is the oldest release with the upstream fixes for CVE-2026-137057 (b12604) and CVE-2026-137567 (b12658), after CVE-2026-119052 (b11935) and CVE-2026-133710 (b12556)."
   },
   "miniaudio": {
     "revision": "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6",
     "url": "https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h",
     "sha256": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e",
-    "reason": "Tagged miniaudio 0.11.26 matches the b12556 vendored header and includes the WAV BEXT parser fix.",
+    "reason": "Tagged miniaudio 0.11.26 matches the b12658 vendored header and includes the WAV BEXT parser fix and the dr_wav fix for CVE-2026-150624.",
     "license_url": "https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/LICENSE",
     "license_sha256": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb"
   }

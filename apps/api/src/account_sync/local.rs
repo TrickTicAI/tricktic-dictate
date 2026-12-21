@@ -23,6 +23,13 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const RECEIPT_LIMIT: usize = 32;
+/// Why a kept value may become usable later without the user re-choosing it.
+const RETRYABLE: [Reason; 4] = [
+    Reason::MissingKey,
+    Reason::ModelNotInstalled,
+    Reason::UnknownModel,
+    Reason::IncompatibleLanguage,
+];
 
 /// Store contents a snapshot or journal can put back.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -201,6 +208,9 @@ struct State {
     /// The last multi-store change that reached its commit point.
     #[serde(default)]
     committed: Option<Uuid>,
+    /// The one-time [`portable::link_super_model`] check has run.
+    #[serde(default)]
+    super_model_linked: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -299,6 +309,8 @@ impl Service {
                 snapshot: None,
                 receipts: vec![],
                 committed: None,
+                // A new installation has nothing synced to align.
+                super_model_linked: true,
             }),
             Err(_) => Err(storage()),
         }
@@ -339,6 +351,24 @@ impl Service {
                 .map_err(|_| invalid("The dictionary is too large to give every entry an identity. Remove some entries, then try again."))?;
             self.stores.store(&local, &identified).await?;
             local = identified;
+        }
+        if !state.super_model_linked {
+            // Only where `cleanup` came from another device: that is the
+            // value the other devices hold, so the Super profile takes it
+            // before the first export that reads the Super profile's model.
+            let synced = state
+                .origins
+                .get(&SettingKey::Cleanup.id())
+                .is_some_and(|origin| *origin != state.device_id);
+            if let Some(linked) = synced
+                .then(|| portable::link_super_model(&local, self.caps.as_ref()))
+                .flatten()
+            {
+                self.stores.store(&local, &linked).await?;
+                local = linked;
+            }
+            state.super_model_linked = true;
+            dirty = true;
         }
         dirty |= portable::retire_changed(&mut state.shadow, &local, state.theme.as_ref());
         let digest = digest(&portable::project(
@@ -917,6 +947,79 @@ impl Service {
             .iter()
             .map(|(k, o)| (k.id(), serde_json::to_value(o).unwrap_or_default()))
             .collect())
+    }
+
+    /// Re-checks kept values that were waiting on this device: a provider key,
+    /// installed weights, a model this build did not know, or a language/model
+    /// pairing that depended on one of those. Values that now pass apply
+    /// through the same journal as [`Self::apply_remote`]; the rest stay kept
+    /// exactly as they were. A field the user changed here since the value was
+    /// kept has already retired its shadow (see `retire_changed`), so it is
+    /// never overwritten. Returns the settings that were applied.
+    pub async fn retry_kept(&self) -> Result<Vec<SettingKey>, ApiError> {
+        let _guard = self.lock.lock().await;
+        let mut state = self.read_state().await?;
+        let local = self.refresh(&mut state).await?;
+        let settings: Vec<Setting> = state
+            .shadow
+            .values()
+            .filter(|kept| RETRYABLE.contains(&kept.reason))
+            .filter_map(|kept| Setting::decode(&kept.value).ok())
+            .collect();
+        if settings.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut applied = portable::apply_settings(
+            &local,
+            state.theme.as_ref(),
+            &state.shadow,
+            &settings,
+            self.caps.as_ref(),
+        );
+        let mut resolved = vec![];
+        for setting in &settings {
+            let key = setting.key();
+            match applied.outcomes.get(&key) {
+                Some(Outcome::Applied | Outcome::Partial(_) | Outcome::Unchanged) => {
+                    resolved.push(key)
+                }
+                _ => {
+                    // Still unusable here: keep the original reason and value.
+                    if let Some(kept) = state.shadow.get(&key) {
+                        applied.shadow.insert(key, kept.clone());
+                    }
+                }
+            }
+        }
+        if resolved.is_empty() {
+            return Ok(vec![]);
+        }
+        let before = Image {
+            local: local.clone(),
+            theme: state.theme.clone(),
+            shadow: state.shadow.clone(),
+            origins: state.origins.clone(),
+        };
+        let after = Image {
+            local: applied.local,
+            theme: applied.theme,
+            shadow: applied.shadow,
+            origins: state.origins.clone(),
+        };
+        let key = Uuid::new_v4();
+        self.commit(&mut state, &before, &after, key, |_, revision| {
+            Receipt::Applied {
+                import_id: key,
+                local_revision: revision,
+                rollback_snapshot_id: key,
+                outcomes: BTreeMap::new(),
+                theme: None,
+            }
+        })
+        .await?;
+        state.receipts.retain(|r| r.key != key);
+        self.write_state(&state).await?;
+        Ok(resolved)
     }
 
     /// Discards a pending preview, e.g. when the user cancels.

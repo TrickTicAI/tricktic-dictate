@@ -108,6 +108,21 @@ def text_files(build, backend, pin):
     return files
 
 
+def ffmpeg_inputs(build):
+    """Signature-verified, audio-only FFmpeg from scripts/inference/build-ffmpeg.py."""
+    pin = json.loads((ROOT / 'scripts/inference/ffmpeg-source.json').read_text())
+    receipt = json.loads((build / 'writer-build.json').read_text())
+    source = build / ('ffmpeg-' + pin['version'])
+    binary = source / 'ffmpeg.exe'
+    if receipt['source'] != pin or receipt['target'] != 'windows' or receipt['sanitizers']:
+        raise ValueError('Wrong FFmpeg source, target or sanitizer build')
+    if receipt['binary'] != {'sha256': digest(binary), 'bytes': binary.stat().st_size} or not pe_x64(binary):
+        raise ValueError('FFmpeg differs from its build receipt')
+    return {'runtime/ffmpeg/ffmpeg.exe': binary, 'notices/ffmpeg-LICENSE.txt': source / 'COPYING.LGPLv2.1',
+            'notices/ffmpeg-LICENSE.md': source / 'LICENSE.md', 'notices/ffmpeg-source.json': ROOT / 'scripts/inference/ffmpeg-source.json',
+            'notices/ffmpeg-config.txt': source / 'ffbuild/config.mak', 'notices/ffmpeg-build.json': build / 'writer-build.json'}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--base', type=Path, required=True, help='retained package (runtime/, notices/)')
@@ -117,9 +132,11 @@ def main():
     p.add_argument('--lock-output', type=Path, required=True)
     p.add_argument('--text-root', type=Path, help='holds text-cpu and text-vulkan source builds; replaces runtime/text/')
     p.add_argument('--miniaudio-license', type=Path, help='miniaudio LICENSE at the pinned revision (with --text-root)')
+    p.add_argument('--ffmpeg-build', type=Path, help='scripts/inference/build-ffmpeg.py --target windows output; replaces runtime/ffmpeg/')
     a = p.parse_args()
-    if not a.build_root and not a.text_root:
-        p.error('Provide --build-root, --text-root, or both')
+    if not a.build_root and not a.text_root and not a.ffmpeg_build:
+        p.error('Provide --build-root, --text-root, --ffmpeg-build or a combination')
+    ffmpeg = ffmpeg_inputs(a.ffmpeg_build) if a.ffmpeg_build else None
     text_pin = json.loads((ROOT / 'scripts/inference/windows-text-source.json').read_text())
     text = {}
     if a.text_root:
@@ -147,8 +164,16 @@ def main():
     replaced_text = re.compile(r'runtime/text/.+|notices/text-.+|notices/(?:llama|miniaudio)-LICENSE\.txt') if text else re.compile(r'(?!)')
     retained = [e for e in old['files'] if not (builds and e['path'].startswith('runtime/whisper/')) and not PRUNED.fullmatch(e['path'])
                 and not replaced_text.fullmatch(e['path'])]
+    if ffmpeg:
+        retained = [e for e in retained if e['path'] not in ffmpeg]
     for item in retained:
         copy(a.base / item['path'], item['path'])
+    for relative, file in (ffmpeg or {}).items():
+        # Receipts keep the configuration but not the builder's home folder (MW-RELEASE-14).
+        if relative in ('notices/ffmpeg-config.txt', 'notices/ffmpeg-build.json'):
+            copy_text(file, output / relative)
+        else:
+            copy(file, relative)
     for backend, files in builds.items():
         for file in files.values():
             copy(file, 'runtime/whisper/' + ('cpu/' if backend == 'cpu' else '') + file.name)
@@ -193,7 +218,7 @@ def main():
         copy(source / 'writer-source.txt', 'notices/writer-whisper-source.txt')
     copy(ROOT / 'scripts/inference/native-runtime.cdx.json', 'notices/native-runtime.cdx.json')
     # Retained receipts from earlier builds lose their home folders too.
-    replaced = {'notices/native-runtime.cdx.json', *('notices/' + p for p in neutralize_tree(output / 'notices'))}
+    replaced = {'notices/native-runtime.cdx.json', *('notices/' + p for p in neutralize_tree(output / 'notices')), *(ffmpeg or {})}
     if source:
         replaced |= {'notices/writer-whisper-source.txt'} | {
             f'notices/whisper-{backend}-{kind}' for backend in ('cpu', 'vulkan')
@@ -211,7 +236,15 @@ def main():
                             'role': 'runtime' if rel.startswith('runtime/') else 'notice'})
     entries.sort(key=lambda e: e['path'])
     verify(output, entries)
-    if text and not builds:
+    if ffmpeg and builds and text:
+        provenance = (PROVENANCE.format(tag=text_pin['llama']['tag'], audio=text_pin['miniaudio']['revision'][:7])
+                      .replace('FFmpeg and its notices are byte-identical to the previous package.',
+                               f"FFmpeg {json.loads((ROOT / 'scripts/inference/ffmpeg-source.json').read_text())['version']} is rebuilt "
+                               'from the signature-verified release archive by scripts/inference/build-ffmpeg.py with the same audio-only '
+                               'configuration (notices/ffmpeg-*).'))
+    elif ffmpeg:
+        p.error('--ffmpeg-build is only supported together with --build-root and --text-root')
+    elif text and not builds:
         provenance = (f"Retained Whisper and FFmpeg from base lock SHA-256 {digest(a.base_lock)}. "
                       f"CPU and Vulkan llama-server built from llama.cpp {text_pin['llama']['tag']} "
                       f"({text_pin['llama']['revision']}) with pinned miniaudio. "

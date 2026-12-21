@@ -512,6 +512,9 @@ impl Engine {
             return Ok(Cycle::Idle);
         }
 
+        // A kept value whose key, model or app support arrived since applies now.
+        self.local.retry_kept().await?;
+
         // Pull: adopt remote changes this device has not edited since.
         let records: Vec<Record> = remote
             .records()

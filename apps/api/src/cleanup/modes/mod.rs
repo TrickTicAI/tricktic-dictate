@@ -159,6 +159,12 @@ impl ModeProfile {
         ))
     }
 }
+/// Whether a mode may be saved naming this model as its text model, the check
+/// a mode save applies. Account sync uses it before giving the Super profile a
+/// synced model, so an unusable one is kept aside instead of failing the save.
+pub fn assignable(selection: &ModelSelection) -> bool {
+    super::provider::assignable(selection).is_ok()
+}
 /// Which of these modes can be chosen now: Regular always, any other mode only
 /// once its text model is configured. The window's mode menu applies the same
 /// rule to the same discovery, so the tray never offers a mode it refuses.

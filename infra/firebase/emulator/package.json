@@ -4,6 +4,14 @@
   "description": "Test-only Firebase emulator tooling for MW-OUATH-5; never shipped, outside the pnpm workspace and release inventory.",
   "engines": { "node": ">=22.9.0" },
   "devDependencies": {
-    "firebase-tools": "15.31.0"
+    "firebase-tools": "15.40.0"
+  },
+  "overrides": {
+    "gaxios@7": "7.3.1",
+    "uuid@9": "11.1.1",
+    "rimraf@5": "6.1.6",
+    "glob@10": "14.0.9",
+    "tar": "8.1.12",
+    "@opentelemetry/core": "2.12.2"
   }
 }

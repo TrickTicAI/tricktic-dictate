@@ -1,7 +1,7 @@
 {
   "version": 1,
   "target": "aarch64-apple-darwin",
-  "provenance": "MW-SEC-30: all non-text runtime bytes retained from the reviewed MW-SEC-28 base lock SHA-256 60af792abe3c4a86a0ffc27ab8048658608bc0c94d75c8712e788924a8de4f73. The complete text subtree is rebuilt natively for Apple Silicon CPU/Metal from llama.cpp dbe4c3ed42343f0a7ba0fd7e808ffeaca404d29f with miniaudio dc3b628ddf25dbf7bdc6d39035240d9d933617af. Exact source/license/build inputs are in notices; the existing speech and FFmpeg source/patch attributions remain in that inventory. Model weights excluded. MW-RELEASE-14: the whisper, NeMo (with static SentencePiece) and text runtimes were rebuilt from the same staged sources with -ffile-prefix-map (scripts/inference/neutral_paths.py) and their receipts copied without home folders, so no build-machine path ships; FFmpeg and the speech server executables are byte-identical (docs/security/release-personal-paths.md). Speech workers rebuilt from pinned sources with private-worker authentication; NeMo links pinned static SentencePiece. See source/build receipts in notices. SentencePiece 0.2.1 pinned to 31646a467d2051eb904e0b45de3a73e91fe1c1e3; native Mac CPU/Metal rebuild, 2026-10-29.",
+  "provenance": "0.41.8 runtime rebuild, native Apple Silicon, 2026-12-21, over base lock SHA-256 fd3b970fc3eb624324132dea35db7a60a8b07b614d254b0fc2a2bc078e578646. FFmpeg 8.0.4 from the signature-verified release archive with the unchanged audio-only configuration (build-macos-ffmpeg.py). Whisper 371b5a7561823ab2bb32142d2751e35e7534727b staged by stage-whisper.py (private-worker authentication, pinned cpp-httplib 0.58.0 with writer-http-limits.h, model-input guards and the CVE-2026-150756 offset guard), Metal and CPU. NeMo-Speech.cpp 4f9676226f667d14608487df744f375db87127f8 with the private-worker patch, cpp-httplib 0.72.0 (nemo-httplib-source.json) and static SentencePiece 0.2.1, Metal and CPU. llama.cpp b12658 (03813c56e47f6cd7a9b9bc2ad8edcebed88ce342) with miniaudio 0.11.26, Metal and CPU. Assembled by package-runtime-upgrade.py, replace-macos-speech.py and replace-macos-text.py; the FFmpeg and text writer-worker-host launchers are retained. Exact source and build receipts are in notices. Model weights excluded.",
   "files": [
     {
       "path": "notices/ffmpeg-LICENSE.md",
@@ -17,20 +17,20 @@
     },
     {
       "path": "notices/ffmpeg-build.json",
-      "bytes": 1811,
-      "sha256": "d97f478929351273746741999e6d1493f7ccbc2837d23ddeb52d2ad12b1b03c8",
+      "bytes": 1850,
+      "sha256": "6573447d90c9d4040852197e16bc2009e8aa631711ff6417ebfb0404be5dd746",
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-config.txt",
-      "bytes": 86475,
-      "sha256": "3d321edf85effbd6c5489f859748fd330dbe83fd475fbbf7c963b1f6a2e21254",
+      "bytes": 86494,
+      "sha256": "6af9f4a6cce119a30bc0f24e7e3c08338e41c1ee1a0ce4baf89f32db06f461bb",
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-source.json",
       "bytes": 456,
-      "sha256": "3508466b03ddf8738016a611f84048134290ba9f6a01b70b9f06799d91024c10",
+      "sha256": "48c65764bbcec23e3345aabcc81f30962728fbb11af28bf62dc58ff825343341",
       "role": "notice"
     },
     {
@@ -41,20 +41,20 @@
     },
     {
       "path": "notices/llama-cpu-build.json",
-      "bytes": 4960,
-      "sha256": "fd4779e5009ed3d60f4545ff8dd533c78fe8a1880b990b1f269a4a6f604f9dbe",
+      "bytes": 5223,
+      "sha256": "4d9592bca8d2ee37004cf37a836f07790e9747e2c7948e2d49d661e49ac599a0",
       "role": "notice"
     },
     {
       "path": "notices/llama-metal-build.json",
-      "bytes": 5263,
-      "sha256": "92812ce460a028812b62adc2a608a01f56973516a3b3f2c799763a484bc5c1f3",
+      "bytes": 5525,
+      "sha256": "5b73c4cbe1084dd1c67afd86f7a00a32a6067fad1b129cabf76a4fda0e387c61",
       "role": "notice"
     },
     {
       "path": "notices/macos-sources.json",
-      "bytes": 1586,
-      "sha256": "ca11a8deedce2c4072d1187b5dab810d93b78fb9eaf19bec1e42332e3f0ce692",
+      "bytes": 1680,
+      "sha256": "7aab043332dc4b26e96be60ff166d461dd1a742d270e0930f798d1d7fc49590b",
       "role": "notice"
     },
     {
@@ -65,8 +65,8 @@
     },
     {
       "path": "notices/native-runtime.cdx.json",
-      "bytes": 35839,
-      "sha256": "69c3ea4b41e5564c784b350baa7ae00f956e66a8d08b30aa04f6de02f176b369",
+      "bytes": 37058,
+      "sha256": "e9be2270c6ceff210d9158584433745d2ffe8e64e47324c345be00f72dbe4bea",
       "role": "notice"
     },
     {
@@ -101,8 +101,8 @@
     },
     {
       "path": "notices/nemo-cpu-build.json",
-      "bytes": 10906,
-      "sha256": "110be870b10d3c5dce392b1b64cfc65bdb4fe5e981488dd4ab4c818bc66f5c5c",
+      "bytes": 11101,
+      "sha256": "ea1a32defeb8aaa4bece151152dcabd742692212f94a054ff914ff1220912229",
       "role": "notice"
     },
     {
@@ -137,8 +137,8 @@
     },
     {
       "path": "notices/nemo-metal-build.json",
-      "bytes": 11223,
-      "sha256": "5c165bc4ef69321bb2b94003260fd1157efd8c2f1697a36fad22ab712b3c3569",
+      "bytes": 11436,
+      "sha256": "29e7c95348a09378b6b0a30a19dab1f27671caa4c0fa1c4bd24bffcbad6894e1",
       "role": "notice"
     },
     {
@@ -173,50 +173,50 @@
     },
     {
       "path": "notices/whisper-cpu-build.json",
-      "bytes": 3923,
-      "sha256": "044244a065deeb0765c75e4a5c51febeea997d2703181d9cb8635dd9ad71e601",
+      "bytes": 3947,
+      "sha256": "bea2214540a27cbea2cbd0875051870e27fd497cd900ca0ceeaf611b0862c6aa",
       "role": "notice"
     },
     {
       "path": "notices/whisper-cpu-cmake.txt",
-      "bytes": 30307,
-      "sha256": "0c4e18baf156b54d95db49c8bda31bc8377c0a5a7aa26299efb02dce84dcbe76",
+      "bytes": 31065,
+      "sha256": "6e70015e42ce73182c785b0f4ba0b118d489ea7c21176343989cd72a47b80510",
       "role": "notice"
     },
     {
       "path": "notices/whisper-cpu-compiler.cmake",
-      "bytes": 6894,
-      "sha256": "801e3d8be2303dbdd343ccda293f9638a70054c3fc1d813b5c8a2dd05dbde305",
+      "bytes": 6892,
+      "sha256": "ff4efe1d9308e37095f709006f81fceff87032b5a80052981b06e0078d807ec7",
       "role": "notice"
     },
     {
       "path": "notices/whisper-metal-build.json",
-      "bytes": 4226,
-      "sha256": "5684f105df8a2e76b53f5943a440e673802b06ca2b1845183dee869bd5e0f44d",
+      "bytes": 4250,
+      "sha256": "20c585d4d09c648ac1eda91ee5affd3b1c99dea76aa1512cf77524675bf96a3f",
       "role": "notice"
     },
     {
       "path": "notices/whisper-metal-cmake.txt",
-      "bytes": 30893,
-      "sha256": "c1dfb41e701e0896a877209d96c1bb752849996c9ddd38670720c4183bfe9929",
+      "bytes": 31657,
+      "sha256": "2d0c07bcac90b614e76ef24a2705f36b5e5fab0928d7ae6e32aa8da7f2ca39da",
       "role": "notice"
     },
     {
       "path": "notices/whisper-metal-compiler.cmake",
-      "bytes": 6894,
-      "sha256": "801e3d8be2303dbdd343ccda293f9638a70054c3fc1d813b5c8a2dd05dbde305",
+      "bytes": 6892,
+      "sha256": "ff4efe1d9308e37095f709006f81fceff87032b5a80052981b06e0078d807ec7",
       "role": "notice"
     },
     {
       "path": "notices/writer-nemo-source.txt",
       "bytes": 504,
-      "sha256": "0285778ba5be93f9f4d3c234baed054ad695e5afd4913da5847a73448ffa2b20",
+      "sha256": "3908b8b633a068039c1e88394239a39cc4b66b2516ad782bb3eb94614c1aedc6",
       "role": "notice"
     },
     {
       "path": "notices/writer-whisper-source.txt",
       "bytes": 931,
-      "sha256": "f4065531edab65f6d739e340d9c4231325cad688326e219b723ac181482ba40c",
+      "sha256": "d85cfa7c17276ab6d9c1f1819c553b7946a0b28d170aa046cf8ddc0a78933778",
       "role": "notice"
     },
     {
@@ -227,8 +227,8 @@
     },
     {
       "path": "runtime/ffmpeg/ffmpeg",
-      "bytes": 2410616,
-      "sha256": "8440e581e0d223cc1eb750c5f04843df36d075af736a1472d7e7211c98113a4e",
+      "bytes": 2443976,
+      "sha256": "42e799840231b30a009dc38ff646b812a16bb1311dd816245343e9a2d5dff3f4",
       "role": "runtime",
       "executable": true
     },
@@ -241,366 +241,366 @@
     },
     {
       "path": "runtime/nemo/cpu/bin/nemo-speech",
-      "bytes": 1438568,
-      "sha256": "a45af17aa5dee93d38ccb3aef6bed5097422d4306c4da56db3ee7c9ae6eb1b65",
+      "bytes": 1517496,
+      "sha256": "f2b92cffe1e16061674ddda41bba64eba2357dd7c0005c6d12b685a2fa552bdc",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/nemo/cpu/bin/writer-worker-host",
       "bytes": 34048,
-      "sha256": "5293f29511463d57a7732a7dad0144472424ce27d034b1fb59d020a06759712a",
+      "sha256": "31e79256f2216529b35787e5e1016d56db1f00d2c0748d0e2d8b92aabfb937b9",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-base.0.12.0.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-base.0.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-base.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-blas.0.12.0.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-blas.0.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-cpu.0.12.0.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-cpu.0.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml-cpu.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml.0.12.0.dylib",
       "bytes": 59888,
-      "sha256": "80cb15679747eedecc004e8f1173d688d83f6d1bb0d0fb4c68929afd9cf2a85a",
+      "sha256": "d83537de09409963f82ba1c0d5e167fd27ca18e817ace1b1a827e06f2d00d52c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml.0.dylib",
       "bytes": 59888,
-      "sha256": "80cb15679747eedecc004e8f1173d688d83f6d1bb0d0fb4c68929afd9cf2a85a",
+      "sha256": "d83537de09409963f82ba1c0d5e167fd27ca18e817ace1b1a827e06f2d00d52c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libggml.dylib",
       "bytes": 59888,
-      "sha256": "80cb15679747eedecc004e8f1173d688d83f6d1bb0d0fb4c68929afd9cf2a85a",
+      "sha256": "d83537de09409963f82ba1c0d5e167fd27ca18e817ace1b1a827e06f2d00d52c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libnemo_speech_asr.dylib",
       "bytes": 2085784,
-      "sha256": "c8a9b657e2ea0cbd077efc351b738943d97dbf9078a1f325424d9fe7861f300d",
+      "sha256": "734bb3382f4f51d51a3c9bdca1cc1b91fd709e0c70c50b060cca9b4c147785d6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libnemo_speech_asr_c.1.dylib",
       "bytes": 96080,
-      "sha256": "e6efde83fcf0998bd6f8ab174cb2d5b99478b6a3f58e1ddf91c666fff2d37566",
+      "sha256": "741e3ddbee5a804c7e6d15227abaeee60f2981204466febefb3170eb7ec74b43",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/cpu/lib/libnemo_speech_asr_c.dylib",
       "bytes": 96080,
-      "sha256": "e6efde83fcf0998bd6f8ab174cb2d5b99478b6a3f58e1ddf91c666fff2d37566",
+      "sha256": "741e3ddbee5a804c7e6d15227abaeee60f2981204466febefb3170eb7ec74b43",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/bin/nemo-speech",
-      "bytes": 1438424,
-      "sha256": "3e0fb489447a20dab17e9e95fb147f72698ed2cf8a895cf8ab037698ac8f0957",
+      "bytes": 1517352,
+      "sha256": "30394c5e24005c7898b503e5a618215da8ac35466765f09f698c2a64b88267b0",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/nemo/metal/bin/writer-worker-host",
       "bytes": 34048,
-      "sha256": "5293f29511463d57a7732a7dad0144472424ce27d034b1fb59d020a06759712a",
+      "sha256": "31e79256f2216529b35787e5e1016d56db1f00d2c0748d0e2d8b92aabfb937b9",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-base.0.12.0.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-base.0.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-base.dylib",
       "bytes": 690888,
-      "sha256": "dbb6caf1b6129a78a36e38bc1422b1195e970f3d8ceb7ed1f0b7ebca6a730495",
+      "sha256": "30b9b881f111245643251f61ba349ad7cf9a0adf308eef661ff019d294db88c6",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-blas.0.12.0.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-blas.0.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "1d2af731cb27215782635f721649982b759cc4393384c0ce09949e64f85e9e55",
+      "sha256": "c1bd0eede892ea23b146172962cbcab6d248c7cdca732157758f7ccf238b9018",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-cpu.0.12.0.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-cpu.0.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-cpu.dylib",
       "bytes": 845968,
-      "sha256": "bbe22abc21aa56412091218ed943a478575c419a26257265206048f95e5270cb",
+      "sha256": "f4db17c9d1a0fcf98b3034d103b69e332edff1446603e4a36cd23543c56eb74d",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-metal.0.12.0.dylib",
       "bytes": 833288,
-      "sha256": "7bcac95c53fa467f570eef2326d97a617e7c279a715d931ad1a153bd3e09dd9b",
+      "sha256": "4a7c325938b977c638450a6ca81f8f1e9446019791df8fa71791704eb87f0a65",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-metal.0.dylib",
       "bytes": 833288,
-      "sha256": "7bcac95c53fa467f570eef2326d97a617e7c279a715d931ad1a153bd3e09dd9b",
+      "sha256": "4a7c325938b977c638450a6ca81f8f1e9446019791df8fa71791704eb87f0a65",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml-metal.dylib",
       "bytes": 833288,
-      "sha256": "7bcac95c53fa467f570eef2326d97a617e7c279a715d931ad1a153bd3e09dd9b",
+      "sha256": "4a7c325938b977c638450a6ca81f8f1e9446019791df8fa71791704eb87f0a65",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml.0.12.0.dylib",
       "bytes": 59968,
-      "sha256": "78f809a17324516625b83c325aaed2b5ac3c5d4cbbbdb23f03ae39944fe21aff",
+      "sha256": "1826f1f43af03239e7c8be005a3063ebf2e624e4f0b5746a0031d4de9a30c34c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml.0.dylib",
       "bytes": 59968,
-      "sha256": "78f809a17324516625b83c325aaed2b5ac3c5d4cbbbdb23f03ae39944fe21aff",
+      "sha256": "1826f1f43af03239e7c8be005a3063ebf2e624e4f0b5746a0031d4de9a30c34c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libggml.dylib",
       "bytes": 59968,
-      "sha256": "78f809a17324516625b83c325aaed2b5ac3c5d4cbbbdb23f03ae39944fe21aff",
+      "sha256": "1826f1f43af03239e7c8be005a3063ebf2e624e4f0b5746a0031d4de9a30c34c",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libnemo_speech_asr.dylib",
       "bytes": 2085784,
-      "sha256": "e5a777304fe47b60b14201163082d02a2068868ab75dbf68ed41f7e9b83f517c",
+      "sha256": "583bdbd883db380d6a3fa8ec44fb8b7254720d5b50435aa017e9953f06e87964",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libnemo_speech_asr_c.1.dylib",
       "bytes": 96080,
-      "sha256": "4ebb3da607484e9be98eef95dfeb708a2d37704f35783da7055eb85e7adc541d",
+      "sha256": "bf374a7c6960209586c701de0d442437be4f9e7e3874b038fc0701b1faed74ac",
       "role": "runtime"
     },
     {
       "path": "runtime/nemo/metal/lib/libnemo_speech_asr_c.dylib",
       "bytes": 96080,
-      "sha256": "4ebb3da607484e9be98eef95dfeb708a2d37704f35783da7055eb85e7adc541d",
+      "sha256": "bf374a7c6960209586c701de0d442437be4f9e7e3874b038fc0701b1faed74ac",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-base.0.25.3.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "path": "runtime/text/cpu/libggml-base.1.0.0.dylib",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-base.0.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "path": "runtime/text/cpu/libggml-base.1.dylib",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libggml-base.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-blas.0.25.3.dylib",
+      "path": "runtime/text/cpu/libggml-blas.1.0.0.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-blas.0.dylib",
+      "path": "runtime/text/cpu/libggml-blas.1.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-cpu.0.25.3.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "path": "runtime/text/cpu/libggml-cpu.1.0.0.dylib",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml-cpu.0.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "path": "runtime/text/cpu/libggml-cpu.1.dylib",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libggml-cpu.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml.0.25.3.dylib",
-      "bytes": 60144,
-      "sha256": "1885e5767afd6ce04da43fd01c78f3784a8a8297efd593f3fab13aaccaa91716",
+      "path": "runtime/text/cpu/libggml.1.0.0.dylib",
+      "bytes": 60016,
+      "sha256": "57c99b24e963c438215e61739749b705c22fd3e644679641ab9feb6d6a933200",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libggml.0.dylib",
-      "bytes": 60144,
-      "sha256": "1885e5767afd6ce04da43fd01c78f3784a8a8297efd593f3fab13aaccaa91716",
+      "path": "runtime/text/cpu/libggml.1.dylib",
+      "bytes": 60016,
+      "sha256": "57c99b24e963c438215e61739749b705c22fd3e644679641ab9feb6d6a933200",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libggml.dylib",
-      "bytes": 60144,
-      "sha256": "1885e5767afd6ce04da43fd01c78f3784a8a8297efd593f3fab13aaccaa91716",
+      "bytes": 60016,
+      "sha256": "57c99b24e963c438215e61739749b705c22fd3e644679641ab9feb6d6a933200",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libllama-common.0.5.0.dylib",
-      "bytes": 5097864,
-      "sha256": "dc7330e075885dfb2b3e8b91bff92279d12a2da57da49e5a1e2955993174aff4",
+      "path": "runtime/text/cpu/libllama-common.1.0.0.dylib",
+      "bytes": 5697608,
+      "sha256": "78bf6c6ea77982cfef7e2901357ec8856d2982cd5592dc005384bda1ea6c5dde",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libllama-common.0.dylib",
-      "bytes": 5097864,
-      "sha256": "dc7330e075885dfb2b3e8b91bff92279d12a2da57da49e5a1e2955993174aff4",
+      "path": "runtime/text/cpu/libllama-common.1.dylib",
+      "bytes": 5697608,
+      "sha256": "78bf6c6ea77982cfef7e2901357ec8856d2982cd5592dc005384bda1ea6c5dde",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libllama-common.dylib",
-      "bytes": 5097864,
-      "sha256": "dc7330e075885dfb2b3e8b91bff92279d12a2da57da49e5a1e2955993174aff4",
+      "bytes": 5697608,
+      "sha256": "78bf6c6ea77982cfef7e2901357ec8856d2982cd5592dc005384bda1ea6c5dde",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libllama-server-impl.dylib",
-      "bytes": 6504184,
-      "sha256": "7bb590392b4e75926f70c4bca1272a995e9dd3293cfa87975ae01e2d07482f6b",
+      "bytes": 3955848,
+      "sha256": "bdd9df99ad9b9d5489dfeae12571fc5483202d51e183055953f45270671f7fdf",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libllama.0.5.0.dylib",
-      "bytes": 3343424,
-      "sha256": "514627a4a272ae3ad0645852855d13af8812c6c0577dadb11e5b7361c62cf751",
+      "path": "runtime/text/cpu/libllama.1.0.0.dylib",
+      "bytes": 4020464,
+      "sha256": "755bc92f573c34ed062d0fe4eb2383da9c577aebca3cab93ef71be890ae6ab57",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libllama.0.dylib",
-      "bytes": 3343424,
-      "sha256": "514627a4a272ae3ad0645852855d13af8812c6c0577dadb11e5b7361c62cf751",
+      "path": "runtime/text/cpu/libllama.1.dylib",
+      "bytes": 4020464,
+      "sha256": "755bc92f573c34ed062d0fe4eb2383da9c577aebca3cab93ef71be890ae6ab57",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libllama.dylib",
-      "bytes": 3343424,
-      "sha256": "514627a4a272ae3ad0645852855d13af8812c6c0577dadb11e5b7361c62cf751",
+      "bytes": 4020464,
+      "sha256": "755bc92f573c34ed062d0fe4eb2383da9c577aebca3cab93ef71be890ae6ab57",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libmtmd.0.5.0.dylib",
-      "bytes": 1390016,
-      "sha256": "37dbc2926e1149fe57d5d1cb26fed22fffb44aa6c35ba7e80d64949c32e9be41",
+      "path": "runtime/text/cpu/libmtmd.1.0.0.dylib",
+      "bytes": 2213936,
+      "sha256": "000c439793931554f4e45d41eb7dcbef5b709f26b5ad6e86aabc6bd284dbfc39",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/cpu/libmtmd.0.dylib",
-      "bytes": 1390016,
-      "sha256": "37dbc2926e1149fe57d5d1cb26fed22fffb44aa6c35ba7e80d64949c32e9be41",
+      "path": "runtime/text/cpu/libmtmd.1.dylib",
+      "bytes": 2213936,
+      "sha256": "000c439793931554f4e45d41eb7dcbef5b709f26b5ad6e86aabc6bd284dbfc39",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/libmtmd.dylib",
-      "bytes": 1390016,
-      "sha256": "37dbc2926e1149fe57d5d1cb26fed22fffb44aa6c35ba7e80d64949c32e9be41",
+      "bytes": 2213936,
+      "sha256": "000c439793931554f4e45d41eb7dcbef5b709f26b5ad6e86aabc6bd284dbfc39",
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/llama-server",
       "bytes": 33472,
-      "sha256": "d928208355963baad7d994ac7372fa1e705d45bf48795902a85e7d072ccf0897",
+      "sha256": "3ce6aa052feb50d80ae51e18392afac936660b55b55c66c2cdcd06e2389a9af9",
       "role": "runtime",
       "executable": true
     },
@@ -612,159 +612,159 @@
       "executable": true
     },
     {
-      "path": "runtime/text/metal/libggml-base.0.25.3.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "path": "runtime/text/metal/libggml-base.1.0.0.dylib",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-base.0.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "path": "runtime/text/metal/libggml-base.1.dylib",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libggml-base.dylib",
-      "bytes": 737096,
-      "sha256": "860108560d84ea08fe1a9026f69ecefcfe47c15eab8d4b07caeddc93d8e19cee",
+      "bytes": 773672,
+      "sha256": "b56db5a1f3146d0f48470bc3655037dd5b2b59f0d39e188c7010563bd307dcc9",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-blas.0.25.3.dylib",
+      "path": "runtime/text/metal/libggml-blas.1.0.0.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-blas.0.dylib",
+      "path": "runtime/text/metal/libggml-blas.1.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "f3345f0520294904fb4af384eebb77c012d4a0f77740322b663ea0f6af0384e8",
+      "sha256": "01450538cd3839b20ffc353792cddc7ef8c82233a4cd505bde7e8c47425b0aaf",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-cpu.0.25.3.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "path": "runtime/text/metal/libggml-cpu.1.0.0.dylib",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-cpu.0.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "path": "runtime/text/metal/libggml-cpu.1.dylib",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libggml-cpu.dylib",
-      "bytes": 990672,
-      "sha256": "2225d7bc633e8afe44722102eda69a9651b8745833936769ad419d204362a853",
+      "bytes": 1009728,
+      "sha256": "1b42c89c83fd4a5fa45162d6d057d1df69f1f80af2470013f7aa5bd3da30b241",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-metal.0.25.3.dylib",
-      "bytes": 5306056,
-      "sha256": "06bdc19b8fe5f1439d238d1385f922b4f81d837603bf4020a8de820230ef756f",
+      "path": "runtime/text/metal/libggml-metal.1.0.0.dylib",
+      "bytes": 5688648,
+      "sha256": "5c0ae601e576634ead5831c23602c8c66e0ab873fc4f3ad57911f61125637d4f",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml-metal.0.dylib",
-      "bytes": 5306056,
-      "sha256": "06bdc19b8fe5f1439d238d1385f922b4f81d837603bf4020a8de820230ef756f",
+      "path": "runtime/text/metal/libggml-metal.1.dylib",
+      "bytes": 5688648,
+      "sha256": "5c0ae601e576634ead5831c23602c8c66e0ab873fc4f3ad57911f61125637d4f",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libggml-metal.dylib",
-      "bytes": 5306056,
-      "sha256": "06bdc19b8fe5f1439d238d1385f922b4f81d837603bf4020a8de820230ef756f",
+      "bytes": 5688648,
+      "sha256": "5c0ae601e576634ead5831c23602c8c66e0ab873fc4f3ad57911f61125637d4f",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml.0.25.3.dylib",
-      "bytes": 60224,
-      "sha256": "a57e100484b04d8baa1784884514dddf0636be10683e1ec7638a2d914ac5ac4c",
+      "path": "runtime/text/metal/libggml.1.0.0.dylib",
+      "bytes": 60096,
+      "sha256": "5b0b4eb30ece0094f23f5f43cffcac9b84dade56e89ab7ccace8e6e3a3e0f307",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libggml.0.dylib",
-      "bytes": 60224,
-      "sha256": "a57e100484b04d8baa1784884514dddf0636be10683e1ec7638a2d914ac5ac4c",
+      "path": "runtime/text/metal/libggml.1.dylib",
+      "bytes": 60096,
+      "sha256": "5b0b4eb30ece0094f23f5f43cffcac9b84dade56e89ab7ccace8e6e3a3e0f307",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libggml.dylib",
-      "bytes": 60224,
-      "sha256": "a57e100484b04d8baa1784884514dddf0636be10683e1ec7638a2d914ac5ac4c",
+      "bytes": 60096,
+      "sha256": "5b0b4eb30ece0094f23f5f43cffcac9b84dade56e89ab7ccace8e6e3a3e0f307",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libllama-common.0.5.0.dylib",
-      "bytes": 5097864,
-      "sha256": "73be815ff75e76dca13ddc2a194b3cded79631578234532080c67431d3987dd1",
+      "path": "runtime/text/metal/libllama-common.1.0.0.dylib",
+      "bytes": 5697608,
+      "sha256": "97d31e6e38a0612d2c255e24785a17b9672f616452be7f13a777095e37341402",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libllama-common.0.dylib",
-      "bytes": 5097864,
-      "sha256": "73be815ff75e76dca13ddc2a194b3cded79631578234532080c67431d3987dd1",
+      "path": "runtime/text/metal/libllama-common.1.dylib",
+      "bytes": 5697608,
+      "sha256": "97d31e6e38a0612d2c255e24785a17b9672f616452be7f13a777095e37341402",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libllama-common.dylib",
-      "bytes": 5097864,
-      "sha256": "73be815ff75e76dca13ddc2a194b3cded79631578234532080c67431d3987dd1",
+      "bytes": 5697608,
+      "sha256": "97d31e6e38a0612d2c255e24785a17b9672f616452be7f13a777095e37341402",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libllama-server-impl.dylib",
-      "bytes": 6504184,
-      "sha256": "76bf38c8720c16739772d4c6f09f9a47d33b331c1d2639cdea9eb1cce06650ec",
+      "bytes": 3955848,
+      "sha256": "d1fed0a54c2c715c75615d1ccc9f44bbc3f268c204fc88c1c51478021042da1d",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libllama.0.5.0.dylib",
-      "bytes": 3359936,
-      "sha256": "a0058cbf33223c7aa321d3899e514e7a5d4331e1e4a8c5d491b24b7294984c51",
+      "path": "runtime/text/metal/libllama.1.0.0.dylib",
+      "bytes": 4020464,
+      "sha256": "6f7830609cdf844fda5541aac6331c0e704f6a1da957ccbc0a7f96ab07ad62f4",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libllama.0.dylib",
-      "bytes": 3359936,
-      "sha256": "a0058cbf33223c7aa321d3899e514e7a5d4331e1e4a8c5d491b24b7294984c51",
+      "path": "runtime/text/metal/libllama.1.dylib",
+      "bytes": 4020464,
+      "sha256": "6f7830609cdf844fda5541aac6331c0e704f6a1da957ccbc0a7f96ab07ad62f4",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libllama.dylib",
-      "bytes": 3359936,
-      "sha256": "a0058cbf33223c7aa321d3899e514e7a5d4331e1e4a8c5d491b24b7294984c51",
+      "bytes": 4020464,
+      "sha256": "6f7830609cdf844fda5541aac6331c0e704f6a1da957ccbc0a7f96ab07ad62f4",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libmtmd.0.5.0.dylib",
-      "bytes": 1390016,
-      "sha256": "b9718cec9afbcdfdf5b3f3e24aca27fc333c59a9ab8def14127b001c60439653",
+      "path": "runtime/text/metal/libmtmd.1.0.0.dylib",
+      "bytes": 2213936,
+      "sha256": "d572d7a188633914643f485a441eacf9c4aa854360144475d23a5a60dda6748d",
       "role": "runtime"
     },
     {
-      "path": "runtime/text/metal/libmtmd.0.dylib",
-      "bytes": 1390016,
-      "sha256": "b9718cec9afbcdfdf5b3f3e24aca27fc333c59a9ab8def14127b001c60439653",
+      "path": "runtime/text/metal/libmtmd.1.dylib",
+      "bytes": 2213936,
+      "sha256": "d572d7a188633914643f485a441eacf9c4aa854360144475d23a5a60dda6748d",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/libmtmd.dylib",
-      "bytes": 1390016,
-      "sha256": "b9718cec9afbcdfdf5b3f3e24aca27fc333c59a9ab8def14127b001c60439653",
+      "bytes": 2213936,
+      "sha256": "d572d7a188633914643f485a441eacf9c4aa854360144475d23a5a60dda6748d",
       "role": "runtime"
     },
     {
       "path": "runtime/text/metal/llama-server",
       "bytes": 33472,
-      "sha256": "933942cb0fd936181040eff365702b3a5240d66acca1b81fe63a9af75ce3c169",
+      "sha256": "9ce3945674eaeffd8d21fbe88a87809136e1a192adda6a934b6b269a3d09c65a",
       "role": "runtime",
       "executable": true
     },
@@ -778,226 +778,226 @@
     {
       "path": "runtime/whisper/cpu/libggml-base.0.20.2.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-base.0.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-base.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-blas.0.20.2.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-blas.0.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-cpu.0.20.2.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-cpu.0.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml-cpu.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml.0.20.2.dylib",
       "bytes": 59888,
-      "sha256": "ea7936ca400878dae5eb5df0710af82a313db1120fa94a9a7ab6af2f995c7808",
+      "sha256": "3710255a05b87a5ae04c4875b882ffd0cc877c8372181fe673b5bd871880e9f3",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml.0.dylib",
       "bytes": 59888,
-      "sha256": "ea7936ca400878dae5eb5df0710af82a313db1120fa94a9a7ab6af2f995c7808",
+      "sha256": "3710255a05b87a5ae04c4875b882ffd0cc877c8372181fe673b5bd871880e9f3",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libggml.dylib",
       "bytes": 59888,
-      "sha256": "ea7936ca400878dae5eb5df0710af82a313db1120fa94a9a7ab6af2f995c7808",
+      "sha256": "3710255a05b87a5ae04c4875b882ffd0cc877c8372181fe673b5bd871880e9f3",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libwhisper.1.9.3.dylib",
-      "bytes": 433536,
-      "sha256": "d23216c96c955897d9b3924ee6da1e9b71d6d5efcb9474ba26db41d935f7d433",
+      "bytes": 433488,
+      "sha256": "0048dc5c7ea6371e00c62903b1488491b2728b047bb2bd1f3139314e12673897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libwhisper.1.dylib",
-      "bytes": 433536,
-      "sha256": "d23216c96c955897d9b3924ee6da1e9b71d6d5efcb9474ba26db41d935f7d433",
+      "bytes": 433488,
+      "sha256": "0048dc5c7ea6371e00c62903b1488491b2728b047bb2bd1f3139314e12673897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/libwhisper.dylib",
-      "bytes": 433536,
-      "sha256": "d23216c96c955897d9b3924ee6da1e9b71d6d5efcb9474ba26db41d935f7d433",
+      "bytes": 433488,
+      "sha256": "0048dc5c7ea6371e00c62903b1488491b2728b047bb2bd1f3139314e12673897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/whisper-server",
       "bytes": 1337488,
-      "sha256": "8a9ec000f636059ab6da2234c2f0a527865fd1f1e07baaf527ec0c2a9f35fcc5",
+      "sha256": "85b75cced2f33660b299188df519e5a59d0ed841f5b3487729e0381105cfa3ca",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/whisper/cpu/writer-worker-host",
       "bytes": 34048,
-      "sha256": "5293f29511463d57a7732a7dad0144472424ce27d034b1fb59d020a06759712a",
+      "sha256": "31e79256f2216529b35787e5e1016d56db1f00d2c0748d0e2d8b92aabfb937b9",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/whisper/libggml-base.0.20.2.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-base.0.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-base.dylib",
       "bytes": 732392,
-      "sha256": "0d3affe70e24b2c31971add8876c5327b1e6e5c2a7020f3921161dff37fa528d",
+      "sha256": "afe1b97bf60ef32309a6bbb445552921c7fc7f5aed3d098f3bbb212cab850535",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-blas.0.20.2.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-blas.0.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-blas.dylib",
       "bytes": 58776,
-      "sha256": "a1fda9fde51622c3826cd50d4674223ae78e5c86fee092ff6e691f879d4cac12",
+      "sha256": "2dbc5e9979a6abdebff7aa780af842738524b8c83656dc5b2acc2d3f2240554f",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-cpu.0.20.2.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-cpu.0.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-cpu.dylib",
       "bytes": 863216,
-      "sha256": "f4cbb172b401abdbd11469fc4fd107e3114d0777a7aa4d74fba54de040efe177",
+      "sha256": "d0be937a0becf1d7979c0977e56a4cdaf2956ec5b8eba6e9c576a49fc3628cd6",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-metal.0.20.2.dylib",
       "bytes": 900664,
-      "sha256": "60843654b0ad5524dd075e10697e1c5f8f54c1f1b584794d833d7ef924279e43",
+      "sha256": "6a1ba698186cc55b37318697b28fcd51d6252e06d6e3dbe80aae022bcc0ee036",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-metal.0.dylib",
       "bytes": 900664,
-      "sha256": "60843654b0ad5524dd075e10697e1c5f8f54c1f1b584794d833d7ef924279e43",
+      "sha256": "6a1ba698186cc55b37318697b28fcd51d6252e06d6e3dbe80aae022bcc0ee036",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml-metal.dylib",
       "bytes": 900664,
-      "sha256": "60843654b0ad5524dd075e10697e1c5f8f54c1f1b584794d833d7ef924279e43",
+      "sha256": "6a1ba698186cc55b37318697b28fcd51d6252e06d6e3dbe80aae022bcc0ee036",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml.0.20.2.dylib",
       "bytes": 59968,
-      "sha256": "c48881c0971c74490afa7121ff11f73f65b039c42bba40bb2bc61d9f4bc1fd08",
+      "sha256": "ac284b63e993df964ca6f8efe876bde5ec295115e719e56daab433debc223897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml.0.dylib",
       "bytes": 59968,
-      "sha256": "c48881c0971c74490afa7121ff11f73f65b039c42bba40bb2bc61d9f4bc1fd08",
+      "sha256": "ac284b63e993df964ca6f8efe876bde5ec295115e719e56daab433debc223897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libggml.dylib",
       "bytes": 59968,
-      "sha256": "c48881c0971c74490afa7121ff11f73f65b039c42bba40bb2bc61d9f4bc1fd08",
+      "sha256": "ac284b63e993df964ca6f8efe876bde5ec295115e719e56daab433debc223897",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libwhisper.1.9.3.dylib",
-      "bytes": 433552,
-      "sha256": "2b2156895ca7418fc2cc5e9cb65d127c08878acec877a593174ee621baff2247",
+      "bytes": 433504,
+      "sha256": "af049d2447983bb6e12bf4c93742b659617f6dffb21ee967e5ca17a38f1fa9fc",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libwhisper.1.dylib",
-      "bytes": 433552,
-      "sha256": "2b2156895ca7418fc2cc5e9cb65d127c08878acec877a593174ee621baff2247",
+      "bytes": 433504,
+      "sha256": "af049d2447983bb6e12bf4c93742b659617f6dffb21ee967e5ca17a38f1fa9fc",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/libwhisper.dylib",
-      "bytes": 433552,
-      "sha256": "2b2156895ca7418fc2cc5e9cb65d127c08878acec877a593174ee621baff2247",
+      "bytes": 433504,
+      "sha256": "af049d2447983bb6e12bf4c93742b659617f6dffb21ee967e5ca17a38f1fa9fc",
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/whisper-server",
       "bytes": 1337488,
-      "sha256": "b3472bbad4e71926cfac13aeddd85a3a7a6d10a0380ddab5a9903aa0a0aa777b",
+      "sha256": "a0bd80918aed2a3a657cafe3e082a09eb87d5f8fc9f7b9f8d80002415675342f",
       "role": "runtime",
       "executable": true
     },
     {
       "path": "runtime/whisper/writer-worker-host",
       "bytes": 34048,
-      "sha256": "5293f29511463d57a7732a7dad0144472424ce27d034b1fb59d020a06759712a",
+      "sha256": "31e79256f2216529b35787e5e1016d56db1f00d2c0748d0e2d8b92aabfb937b9",
       "role": "runtime",
       "executable": true
     }

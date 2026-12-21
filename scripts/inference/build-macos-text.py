@@ -32,7 +32,10 @@ def validate_source(source, pin):
     if staged['vendored_miniaudio_original_sha256'] != hashlib.sha256(original).hexdigest():
         raise ValueError('Original-header provenance differs from the pinned Git object')
     changed = subprocess.check_output(git + ['diff', '--name-only', revision], text=True).splitlines()
-    if set(changed) != {'vendor/miniaudio/miniaudio.h'}:
+    # From b12658 the vendored header already is the pinned miniaudio, so the
+    # replacement may leave the checkout unchanged.
+    expected = set() if hashlib.sha256(original).hexdigest() == pin['miniaudio']['sha256'] else {'vendor/miniaudio/miniaudio.h'}
+    if set(changed) != expected:
         raise ValueError('Only the reviewed miniaudio replacement may change upstream source')
     # Include ignored files: an upstream .gitignore is not approval to inject
     # additional build inputs into the staged source tree.
@@ -66,7 +69,10 @@ def main():
                 'CMAKE_EXPORT_COMPILE_COMMANDS': 'ON',
                 'LLAMA_BUILD_TESTS': 'OFF', 'LLAMA_BUILD_EXAMPLES': 'OFF',
                 'LLAMA_BUILD_TOOLS': 'ON', 'LLAMA_BUILD_SERVER': 'ON',
-                'LLAMA_CURL': 'OFF', 'LLAMA_OPENSSL': 'OFF'}
+                'LLAMA_CURL': 'OFF', 'LLAMA_OPENSSL': 'OFF',
+                # Same as Windows since b12556: no web UI build, exact release identity.
+                'LLAMA_BUILD_UI': 'OFF', 'LLAMA_USE_PREBUILT_UI': 'OFF',
+                'LLAMA_BUILD_NUMBER': pin['llama']['tag'].removeprefix('b'), 'LLAMA_BUILD_COMMIT': revision}
     # No build-machine paths in __FILE__ strings (MW-RELEASE-14).
     mapped = ' '.join(prefix_flags(roots(llama_source=source, llama_build=output)))
     settings.update(CMAKE_C_FLAGS=mapped, CMAKE_CXX_FLAGS=mapped, CMAKE_OBJC_FLAGS=mapped)

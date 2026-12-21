@@ -114,13 +114,12 @@ pub fn cutoff(days: u32, now_ms: u64, start_of_today_ms: u64) -> u64 {
         .min(start_of_today_ms)
 }
 
-/// Local midnight today in Unix ms. `None` when the local calendar cannot say
-/// (a midnight skipped by a clock change): then nothing is due today.
+/// The start of today in the local time zone, in Unix ms (the first moment of
+/// the day when a clock change skips midnight). `None` when the local calendar
+/// cannot say: then nothing is due today.
 pub fn start_of_today_ms() -> Option<u64> {
-    use chrono::{Local, TimeZone};
-    let midnight = Local::now().date_naive().and_hms_opt(0, 0, 0)?;
-    let at = Local.from_local_datetime(&midnight).earliest()?;
-    u64::try_from(at.timestamp_millis()).ok()
+    let today = jiff::Zoned::now().start_of_day().ok()?;
+    u64::try_from(today.timestamp().as_millisecond()).ok()
 }
 
 /// The cutoff for a pass at `now_ms`, or `None` when cleanup is off or the

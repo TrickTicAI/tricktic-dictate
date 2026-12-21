@@ -1,0 +1,9 @@
+{
+  "name": "yhirose/cpp-httplib",
+  "version": "0.72.0",
+  "revision": "573302761d94ac186b892938e112fec4e337f6da",
+  "url": "https://github.com/yhirose/cpp-httplib/tree/573302761d94ac186b892938e112fec4e337f6da",
+  "sha256": "f80415b523826eba32ce12cbcea998e90b0af70074216335baa1b61c677e5ed6",
+  "license_sha256": "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b",
+  "reason": "Replaces NeMo-Speech.cpp's third_party/cpp-httplib gitlink 0.50.1 (CVE-2026-102944, CVE-2026-103930, fixed in 0.51.0). No OSV matches for this revision on 2026-12-21."
+}

@@ -23,11 +23,12 @@ PATCHES = ['scripts/inference/stage-whisper.py', 'scripts/inference/encoder-chec
            'scripts/inference/harden-whisper-model.py', 'runtime/whisper/writer-scheduler.h',
            'runtime/whisper/writer-auth.h', 'runtime/whisper/writer-http-limits.h',
            'runtime/whisper/writer.manifest', 'runtime/whisper/httplib-source.json',
-           'scripts/inference/stage-nemo.py', 'scripts/desktop/patch-nemo-utf8.ps1']
+           'scripts/inference/stage-nemo.py', 'scripts/desktop/patch-nemo-utf8.ps1',
+           'scripts/inference/nemo-httplib-source.json']
 # Private-worker authentication (MW-SEC-2) patches both desktop Whisper and the
 # source-built macOS NeMo workers; Windows NeMo stays the upstream release binary.
 NEMO_PATCHES = ['runtime/whisper/writer-auth.h', 'scripts/inference/stage-nemo.py',
-                'scripts/desktop/patch-nemo-utf8.ps1']
+                'scripts/desktop/patch-nemo-utf8.ps1', 'scripts/inference/nemo-httplib-source.json']
 
 
 def main():
@@ -79,6 +80,12 @@ def main():
         'https://github.com/'+httplib['name']+'/tree/'+httplib['revision'], properties={
             'writer:git-revision': httplib['revision'], 'writer:header-sha256': httplib['sha256'],
             'writer:replaces': 'whisper-desktop:examples/server/httplib.h'})
+    # The macOS NeMo build stages this cpp-httplib instead of its 0.50.1 gitlink.
+    nemo_httplib = json.loads((ROOT/'scripts/inference/nemo-httplib-source.json').read_text())
+    add('nemo:cpp-httplib', nemo_httplib['name'], nemo_httplib['version'],
+        'https://github.com/'+nemo_httplib['name']+'/tree/'+nemo_httplib['revision'], properties={
+            'writer:git-revision': nemo_httplib['revision'], 'writer:header-sha256': nemo_httplib['sha256'],
+            'writer:replaces': 'nemo:third_party/cpp-httplib'})
     # MW-SEC-26: the Windows text runtime is built from source with this miniaudio.
     text = WIN_TEXT
     add('llama-text-windows:miniaudio', 'mackron/miniaudio', text['miniaudio']['revision'],
@@ -130,7 +137,7 @@ def main():
         elif entry['ref'] == 'llama-text':
             entry['dependsOn'] += ['llama-text:miniaudio', *mac_text_inputs]
         elif entry['ref'] == 'nemo':
-            entry['dependsOn'] += ['nemo:vcpkg', 'nemo:sentencepiece', 'nemo:miniaudio',
+            entry['dependsOn'] += ['nemo:vcpkg', 'nemo:sentencepiece', 'nemo:miniaudio', 'nemo:cpp-httplib',
                                    'nemo:parakeet.cpp', *NEMO_PATCHES]
     doc = {'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
            'metadata': {'timestamp': '2026-09-20T00:00:00Z', 'properties': [

@@ -1,7 +1,7 @@
 use super::local::{Choice, Disposition, Mode, NotApplied, PreviewError, Receipt, Service};
 use super::memory::{Cloud, MemoryRemote};
 use super::plan::{plan, Plan, Receipt as PlanReceipt, Stored};
-use super::portable::{Capabilities, Local, Modes, Readiness, Stores, SuperPolish, Theme};
+use super::portable::{Capabilities, Local, Modes, Readiness, Reason, Stores, SuperPolish, Theme};
 use super::sync::{AccountRef, Cycle, Engine, Notice};
 use super::wire::{
     Account, Backup, Category, Consent, Data, Decision, Operation, Polish, Record, Rejection,
@@ -290,21 +290,34 @@ impl Stores for MemoryStores {
 struct Caps {
     keys: Vec<&'static str>,
     installed: Vec<&'static str>,
+    /// Models this build does not know yet; a test empties it to "update".
+    unknown: Later,
+    /// Provider keys the user adds while the device is running.
+    added_keys: Later,
+}
+type Later = Arc<Mutex<Vec<&'static str>>>;
+impl Caps {
+    fn has_key(&self, provider: &str) -> bool {
+        self.keys.contains(&provider) || self.added_keys.lock().unwrap().contains(&provider)
+    }
 }
 impl Capabilities for Caps {
     fn transcription(&self, model: &ModelSelection) -> Readiness {
         let provider = serde_json::to_value(&model.provider).unwrap();
+        if self.unknown.lock().unwrap().contains(&model.model.as_str()) {
+            return Readiness::UnknownModel;
+        }
         match provider.as_str().unwrap() {
             "local" if self.installed.contains(&model.model.as_str()) => Readiness::Ready,
             "local" => Readiness::ModelNotInstalled,
             "openrouter" => Readiness::Unsupported,
-            p if self.keys.contains(&p) => Readiness::Ready,
+            p if self.has_key(p) => Readiness::Ready,
             _ => Readiness::MissingKey,
         }
     }
     fn cleanup(&self, model: &ModelSelection) -> Readiness {
         let provider = serde_json::to_value(&model.provider).unwrap();
-        if self.keys.contains(&provider.as_str().unwrap()) {
+        if self.has_key(provider.as_str().unwrap()) {
             Readiness::Ready
         } else {
             Readiness::MissingKey
@@ -328,6 +341,7 @@ fn modes() -> Modes {
             instructions: "Synthetic Super instructions.".into(),
             formatting: crate::cleanup::modes::Formatting::default(),
         }),
+        super_model: None,
     }
 }
 fn device(settings: Settings, hints: &[&str]) -> Local {
@@ -604,6 +618,140 @@ async fn import_keeps_unusable_values_aside_and_round_trips_them() {
         .any(|r| r["data"]["value"]["model"] == "whisper-small"));
 }
 
+async fn kept_reason(d: &Device, key: SettingKey) -> Option<Reason> {
+    d.service
+        .projection()
+        .await
+        .unwrap()
+        .shadow
+        .get(&key)
+        .map(|s| s.reason)
+}
+
+/// A gemini-model backup restored where no Gemini key is stored yet.
+async fn kept_for_missing_key() -> (Device, Later) {
+    let a = open(device(hebrew_settings(), &[]), Caps::default()).await;
+    let file = a.service.export().await.unwrap();
+    let added_keys = Later::default();
+    let b = open(
+        device(default_settings(), &[]),
+        Caps {
+            added_keys: added_keys.clone(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let preview = b
+        .service
+        .preview_file(&file, vec![Category::Settings], Mode::Merge)
+        .await
+        .unwrap();
+    applied(
+        &b.service
+            .apply(preview.import_id, &BTreeMap::new())
+            .await
+            .unwrap()
+            .0,
+    );
+    assert_eq!(
+        kept_reason(&b, SettingKey::TranscriptionModel).await,
+        Some(Reason::MissingKey)
+    );
+    (b, added_keys)
+}
+
+#[tokio::test]
+async fn a_kept_value_applies_once_its_key_is_added_and_not_before() {
+    let (b, added_keys) = kept_for_missing_key().await;
+    // Still no key: nothing changes and the value stays kept for the same reason.
+    let revision = b.service.projection().await.unwrap().revision;
+    assert!(b.service.retry_kept().await.unwrap().is_empty());
+    assert_eq!(b.service.projection().await.unwrap().revision, revision);
+    assert_eq!(
+        kept_reason(&b, SettingKey::TranscriptionModel).await,
+        Some(Reason::MissingKey)
+    );
+    assert!(matches!(
+        b.stores.get().settings.transcription.selection.provider,
+        ProviderId::Local
+    ));
+
+    added_keys.lock().unwrap().push("gemini");
+    assert_eq!(
+        b.service.retry_kept().await.unwrap(),
+        vec![SettingKey::TranscriptionModel]
+    );
+    let selection = b.stores.get().settings.transcription.selection;
+    assert!(matches!(selection.provider, ProviderId::Gemini));
+    assert_eq!(selection.model, "gemini-3.8-flash");
+    assert_eq!(kept_reason(&b, SettingKey::TranscriptionModel).await, None);
+    // Nothing left to retry.
+    assert!(b.service.retry_kept().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_kept_value_never_overwrites_a_later_local_choice() {
+    let (b, added_keys) = kept_for_missing_key().await;
+    b.stores
+        .edit(|l| l.settings.transcription.selection.model = "whisper-small".into());
+    added_keys.lock().unwrap().push("gemini");
+    assert!(b.service.retry_kept().await.unwrap().is_empty());
+    let selection = b.stores.get().settings.transcription.selection;
+    assert!(matches!(selection.provider, ProviderId::Local));
+    assert_eq!(selection.model, "whisper-small");
+    assert_eq!(kept_reason(&b, SettingKey::TranscriptionModel).await, None);
+}
+
+#[tokio::test]
+async fn a_synced_model_this_build_did_not_know_applies_after_an_update() {
+    const NEW: &str = "gemini-3.5-transcribe";
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let mut settings = hebrew_settings();
+    settings.transcription.selection.model = NEW.into();
+    let gemini = || Caps {
+        keys: vec!["gemini"],
+        ..Default::default()
+    };
+    let a = open(device(settings, &[]), gemini()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+
+    let unknown: Later = Arc::new(Mutex::new(vec![NEW]));
+    let b = open(
+        device(default_settings(), &[]),
+        Caps {
+            unknown: unknown.clone(),
+            ..gemini()
+        },
+    )
+    .await;
+    join(&b, &remote, BTreeMap::new()).await;
+    assert_eq!(
+        kept_reason(&b, SettingKey::TranscriptionModel).await,
+        Some(Reason::UnknownModel)
+    );
+    // A cycle on the old build changes nothing.
+    b.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_ne!(b.stores.get().settings.transcription.selection.model, NEW);
+
+    // The update knows the model; the next cycle applies the kept value even
+    // though the cloud record's revision is one this device already saw.
+    unknown.lock().unwrap().clear();
+    assert_eq!(
+        b.engine.run(&key, &remote, &yes).await.unwrap(),
+        Cycle::Synced
+    );
+    let selection = b.stores.get().settings.transcription.selection;
+    assert!(matches!(selection.provider, ProviderId::Gemini));
+    assert_eq!(selection.model, NEW);
+    assert_eq!(kept_reason(&b, SettingKey::TranscriptionModel).await, None);
+    assert!(b.engine.status(&key).await.unwrap().conflicts.is_empty());
+}
+
 /// A file or another device may still name a model this desktop retired; it
 /// arrives as the replacement instead of being refused as unknown.
 #[tokio::test]
@@ -631,7 +779,7 @@ async fn imported_retired_models_arrive_as_their_replacement() {
         device(default_settings(), &[]),
         Caps {
             keys: vec!["openai"],
-            installed: vec![],
+            ..Default::default()
         },
     )
     .await;
@@ -1733,4 +1881,222 @@ async fn dictionary_edits_keep_etags_and_cloud_identities_through_sync_cycles() 
         .unwrap()
         .is_err());
     assert_eq!(a_store.load().await.unwrap().hints[0].text, "Changed on B");
+}
+
+// ---- The polish model is the Super mode model (owner's decision, 2026-12-21) ----------
+
+const SMALL: &str = "mistralai/mistral-small-2603";
+const MEDIUM: &str = "mistralai/mistral-medium-3-5";
+const LARGE: &str = "mistralai/mistral-large-2512";
+
+fn routed(model: &str) -> ModelSelection {
+    ModelSelection {
+        provider: ProviderId::Openrouter,
+        model: model.into(),
+    }
+}
+fn openrouter() -> Caps {
+    Caps {
+        keys: vec!["openrouter"],
+        ..Default::default()
+    }
+}
+/// A desktop whose Super mode runs `super_model`, with transcript cleanup on
+/// `cleanup` (or off).
+fn polishing(cleanup: Option<&str>, super_model: &str) -> Local {
+    let mut settings = default_settings();
+    settings.transcription.cleanup = match cleanup {
+        Some(model) => crate::transcription::CleanupPolicy::Enabled {
+            selection: routed(model),
+        },
+        None => crate::transcription::CleanupPolicy::Off {},
+    };
+    let mut local = device(settings, &[]);
+    local.modes.as_mut().unwrap().super_model = Some(routed(super_model));
+    local
+}
+fn super_model_of(d: &Device) -> Option<ModelSelection> {
+    d.stores.get().modes.unwrap().super_model
+}
+fn cleanup_of(d: &Device) -> crate::transcription::CleanupPolicy {
+    d.stores.get().settings.transcription.cleanup
+}
+
+#[test]
+fn cleanup_exports_the_super_model_and_off_keeps_it() {
+    use super::portable::{apply_settings, local_setting, Outcome};
+    use super::wire::Cleanup;
+    let local = polishing(Some(MEDIUM), SMALL);
+    // The Super mode's model is the portable polish model.
+    let Setting::Cleanup(Cleanup::Enabled { selection, .. }) =
+        local_setting(&local, None, SettingKey::Cleanup).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(selection.model, SMALL);
+    // Without a Super profile the transcript cleanup model is.
+    let mut bare = local.clone();
+    bare.modes.as_mut().unwrap().super_polish = None;
+    let Setting::Cleanup(Cleanup::Enabled { selection, .. }) =
+        local_setting(&bare, None, SettingKey::Cleanup).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(selection.model, MEDIUM);
+    // Cleanup off exports Off, whatever the Super mode runs.
+    let off = polishing(None, SMALL);
+    assert_eq!(
+        local_setting(&off, None, SettingKey::Cleanup).unwrap(),
+        Setting::Cleanup(Cleanup::Off)
+    );
+    // A synced Off turns cleanup off and leaves the Super mode's model alone.
+    let applied = apply_settings(
+        &local,
+        None,
+        &BTreeMap::new(),
+        &[Setting::Cleanup(Cleanup::Off)],
+        &openrouter(),
+    );
+    assert_eq!(applied.outcomes[&SettingKey::Cleanup], Outcome::Applied);
+    assert!(matches!(
+        applied.local.settings.transcription.cleanup,
+        crate::transcription::CleanupPolicy::Off {}
+    ));
+    assert_eq!(
+        applied.local.modes.unwrap().super_model,
+        Some(routed(SMALL))
+    );
+}
+
+#[tokio::test]
+async fn the_super_mode_model_reaches_other_desktops_without_echo() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    // Windows: Super mode on Mistral Small; transcript cleanup on another model.
+    let a = open(polishing(Some(LARGE), SMALL), openrouter()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    // The Mac: Super mode on Mistral Medium, transcript cleanup off.
+    let b = open(polishing(None, MEDIUM), openrouter()).await;
+    join(&b, &remote, BTreeMap::new()).await;
+    assert_eq!(super_model_of(&b), Some(routed(SMALL)));
+    assert!(matches!(
+        cleanup_of(&b),
+        crate::transcription::CleanupPolicy::Enabled { selection } if selection == routed(SMALL)
+    ));
+    // Windows's own Super mode is untouched.
+    assert_eq!(super_model_of(&a), Some(routed(SMALL)));
+
+    // Changing the Super mode on one desktop marks `cleanup` changed and
+    // reaches the other.
+    let revision = a.service.projection().await.unwrap().revision;
+    a.stores
+        .edit(|l| l.modes.as_mut().unwrap().super_model = Some(routed(MEDIUM)));
+    assert!(a.service.projection().await.unwrap().revision > revision);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    b.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(super_model_of(&b), Some(routed(MEDIUM)));
+
+    // After one cycle each, nothing more moves: no echo, no ping-pong.
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    let commits = cloud.lock().unwrap().commits;
+    for _ in 0..2 {
+        a.engine.run(&key, &remote, &yes).await.unwrap();
+        b.engine.run(&key, &remote, &yes).await.unwrap();
+    }
+    assert_eq!(cloud.lock().unwrap().commits, commits);
+    assert_eq!(super_model_of(&a), Some(routed(MEDIUM)));
+    assert_eq!(super_model_of(&b), Some(routed(MEDIUM)));
+    assert!(a.engine.status(&key).await.unwrap().conflicts.is_empty());
+    assert!(b.engine.status(&key).await.unwrap().conflicts.is_empty());
+    assert_eq!(a.engine.status(&key).await.unwrap().pending, 0);
+    assert_eq!(b.engine.status(&key).await.unwrap().pending, 0);
+}
+
+#[tokio::test]
+async fn an_unusable_synced_polish_model_is_kept_and_leaves_super_mode_alone() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(polishing(Some(SMALL), SMALL), openrouter()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    // No OpenRouter key on this desktop yet.
+    let added_keys = Later::default();
+    let b = open(
+        polishing(None, MEDIUM),
+        Caps {
+            added_keys: added_keys.clone(),
+            ..Default::default()
+        },
+    )
+    .await;
+    join(&b, &remote, BTreeMap::new()).await;
+    assert_eq!(
+        kept_reason(&b, SettingKey::Cleanup).await,
+        Some(Reason::MissingKey)
+    );
+    assert_eq!(super_model_of(&b), Some(routed(MEDIUM)));
+    assert!(matches!(
+        cleanup_of(&b),
+        crate::transcription::CleanupPolicy::Off {}
+    ));
+    // The kept value is not pushed over Windows's choice.
+    let commits = cloud.lock().unwrap().commits;
+    b.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(cloud.lock().unwrap().commits, commits);
+    assert_eq!(super_model_of(&a), Some(routed(SMALL)));
+
+    // Once the key is stored, the kept model applies to the Super mode too.
+    added_keys.lock().unwrap().push("openrouter");
+    assert_eq!(
+        b.engine.run(&key, &remote, &yes).await.unwrap(),
+        Cycle::Synced
+    );
+    assert_eq!(super_model_of(&b), Some(routed(SMALL)));
+    assert_eq!(kept_reason(&b, SettingKey::Cleanup).await, None);
+    assert_eq!(cloud.lock().unwrap().commits, commits);
+}
+
+/// A desktop that synced `cleanup` before this change has the synced model as
+/// its transcript cleanup and its own older Super model. The update aligns the
+/// Super mode to the synced model instead of pushing the older one.
+#[tokio::test]
+async fn an_updated_desktop_adopts_the_synced_model_instead_of_pushing_its_own() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(polishing(Some(SMALL), SMALL), openrouter()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    let b = open(polishing(None, MEDIUM), openrouter()).await;
+    join(&b, &remote, BTreeMap::new()).await;
+    // The state the previous build left: cleanup synced, Super still Medium.
+    b.stores
+        .edit(|l| l.modes.as_mut().unwrap().super_model = Some(routed(MEDIUM)));
+    let path = b._dir.path().join("account-sync/portable.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    state.as_object_mut().unwrap().remove("super_model_linked");
+    std::fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    let commits = cloud.lock().unwrap().commits;
+    b.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(super_model_of(&b), Some(routed(SMALL)));
+    assert_eq!(cloud.lock().unwrap().commits, commits);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(super_model_of(&a), Some(routed(SMALL)));
+    // It runs once: a later local choice is this desktop's to make and sync.
+    b.stores
+        .edit(|l| l.modes.as_mut().unwrap().super_model = Some(routed(LARGE)));
+    b.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(super_model_of(&b), Some(routed(LARGE)));
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(super_model_of(&a), Some(routed(LARGE)));
 }

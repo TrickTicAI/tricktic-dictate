@@ -53,5 +53,8 @@ pub async fn open_desktop(state_dir: PathBuf) -> Result<Arc<sync::Engine>, ApiEr
     let caps = Arc::new(desktop::DesktopCapabilities { setup });
     let dir = state_dir.join("account-sync");
     let local = local::Service::open(dir.clone(), stores, caps).await?;
+    // Kept values this build or this PC's keys can now use apply at startup;
+    // a failure here leaves them kept and never blocks opening.
+    let _ = local.retry_kept().await;
     sync::Engine::open(dir.join("accounts"), local).await
 }

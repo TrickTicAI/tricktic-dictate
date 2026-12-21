@@ -129,7 +129,9 @@ It also covers these behaviors:
 - **Revoke:** the old token and a token refreshed from it are both refused.
 - **Rate limit:** 20 requests per UID per minute, isolated per UID and reset by the window.
 
-`npm audit --omit=dev` reports 2 moderate advisories: `uuid` < 11.1.1 through
-`gaxios`, a dependency of firebase-admin 14.5.0. The advisory covers the
-v3/v5/v6 `buf` argument. No non-breaking fix is available, and this service
-does not call `uuid` itself.
+As of 2026-12-21 (firebase-admin 14.7.0), `npm audit --omit=dev` reports no
+advisories. The `overrides` in `package.json` replace vulnerable `gaxios` and
+`rimraf` versions pinned by firebase-admin's dependencies. Keep them unnested:
+npm 10 (Node 22, used in the deployment) and npm 11 resolve a nested override
+differently, and `npm ci` then refuses the lockfile. After changing the
+lockfile, run `npm ci` with both.

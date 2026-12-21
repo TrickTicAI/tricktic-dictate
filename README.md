@@ -139,14 +139,14 @@ run again with a different model.
 
 ## By the numbers
 
-<sub>As of version 0.41.7.</sub>
+<sub>As of version 0.41.8.</sub>
 
 | | |
 |---|---|
 | First commit | 5 September 2026 |
-| History | 1,356 commits across 383 merged pull requests |
+| History | 1,376 commits across 389 merged pull requests |
 | Code | ~164,000 lines: Rust 80k, Kotlin 30k, TypeScript 27k, Python 15k, JavaScript 9k, CSS 4k |
-| Automated tests | 1,289: 677 Rust, 463 TypeScript/JavaScript, 110 Python, 39 Kotlin |
+| Automated tests | 1,296: 684 Rust, 463 TypeScript/JavaScript, 110 Python, 39 Kotlin |
 | Platforms | Windows, macOS (Apple silicon, signed and notarized), Android |
 | Local speech models | 37 |
 | Cloud providers | OpenAI, Gemini, Grok, Groq, OpenRouter |

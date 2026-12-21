@@ -25,8 +25,10 @@ if not (source / 'writer-source.txt').is_file():
     p.error('Stage NeMo with stage-nemo.py first')
 sp = a.sentencepiece_source.resolve()
 revision = subprocess.check_output(['git', '-C', str(sp), 'rev-parse', 'HEAD'], text=True).strip()
-if revision != '17d7580d6407802f85855d2cc9190634e2c95624' or subprocess.check_output(['git', '-C', str(sp), 'status', '--porcelain']):
-    p.error('SentencePiece must be the clean upstream pin')
+# SentencePiece 0.2.1, as shipped since the 0.40.6 Mac runtime (569f63d9).
+if (revision != '31646a467d2051eb904e0b45de3a73e91fe1c1e3' or (sp / 'VERSION.txt').read_text().strip() != '0.2.1'
+        or subprocess.check_output(['git', '-C', str(sp), 'status', '--porcelain'])):
+    p.error('SentencePiece must be the clean upstream 0.2.1 pin')
 sp_build = a.sentencepiece_build.resolve()
 # No build-machine paths in __FILE__ strings (MW-RELEASE-14); SentencePiece links statically.
 mapped = ' '.join(prefix_flags(roots(nemo_source=source, nemo_build=output, sentencepiece_source=sp, sentencepiece_build=sp_build)))
@@ -57,7 +59,7 @@ subprocess.run(['cmake', '--build', str(output), '--parallel', '4'], check=True)
 subprocess.run(['cmake', '--install', str(output)], check=True)
 receipt = {'source': (source / 'writer-source.txt').read_text(), 'backend': a.backend,
     'configure': command, 'compiler': subprocess.check_output(['cc', '--version'], text=True),
-    'sentencepiece': {'revision': revision, 'configure': sp_command, 'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()},
+    'sentencepiece': {'revision': revision, 'version': '0.2.1', 'configure': sp_command, 'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest()},
     'files': {str(f.relative_to(output / 'package')): hashlib.sha256(f.read_bytes()).hexdigest()
         for f in sorted((output / 'package').rglob('*')) if f.is_file()}}
 write_receipt(output / 'writer-build.json', receipt)

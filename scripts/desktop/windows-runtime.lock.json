@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "provenance": "Retained Whisper and FFmpeg from base lock SHA-256 d3c9203d4942d1085019e7e67cd5ae2882a063c8a9ffd2a8778c4a059b94c9c4. CPU and Vulkan llama-server built from llama.cpp b12556 (50518b64c6f2191a116d2760042f106c4b3387d7) with pinned miniaudio. See notices/text-*, the source SBOM and scripts/inference/windows-text-source.json.",
+  "provenance": "Windows package with private-worker Whisper; see docs/security/windows-release-gate.md (MW-SEC-26). The whisper family (runtime/whisper/ Vulkan and runtime/whisper/cpu/, including CPU dispatch variants) is rebuilt from whisper.cpp 371b5a7561823ab2bb32142d2751e35e7534727b staged with scripts/inference/stage-whisper.py (warmup, preview preemption, encoder checkpoints, UTF-8 manifest, runtime/whisper/writer-auth.h private-worker authentication and cpp-httplib 0.58.0 pinned by runtime/whisper/httplib-source.json with pre-authentication limits) and built with scripts/inference/build-windows.py, then assembled by scripts/desktop/replace-windows-speech.py; patch hashes are in notices/writer-whisper-source.txt and configure receipts in notices/whisper-{cpu,vulkan}-*. NeMo-Speech.cpp is not shipped on Windows (Parakeet is unavailable there). The text runtime (runtime/text/cpu and vulkan) is llama-server built from llama.cpp b12658 with miniaudio 877ea4a by scripts/inference/build-windows-text.py (scripts/inference/windows-text-source.json; receipts in notices/text-*). FFmpeg 8.0.4 is rebuilt from the signature-verified release archive by scripts/inference/build-ffmpeg.py with the same audio-only configuration (notices/ffmpeg-*). Never substitute latest upstream binaries. Model weights are excluded.",
   "files": [
     {
       "path": "notices/MODELS.txt",
@@ -10,32 +10,32 @@
     },
     {
       "path": "notices/ffmpeg-LICENSE.md",
-      "bytes": 4346,
       "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
+      "bytes": 4346,
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-LICENSE.txt",
-      "bytes": 26517,
       "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+      "bytes": 26517,
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-build.json",
-      "bytes": 2909,
-      "sha256": "3e676d93f9a850419ccd3695c06ba900d600e60d62418d6aca37dd2d11e89942",
+      "sha256": "66eb2cbb1c1c3cd8520dfa07751e9fabbbdbf0aa28554ff8d7a49e5e356983ff",
+      "bytes": 3069,
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-config.txt",
-      "bytes": 86983,
-      "sha256": "877636f1ce93ef81f085653f40a0b6952d91bd9beac037db0a8f10d3de6781a1",
+      "sha256": "a739eeaca70de25d843693a123b591ed273d65c6a2e1c4bff38f4a5a7aa81243",
+      "bytes": 87006,
       "role": "notice"
     },
     {
       "path": "notices/ffmpeg-source.json",
+      "sha256": "48c65764bbcec23e3345aabcc81f30962728fbb11af28bf62dc58ff825343341",
       "bytes": 456,
-      "sha256": "3508466b03ddf8738016a611f84048134290ba9f6a01b70b9f06799d91024c10",
       "role": "notice"
     },
     {
@@ -52,8 +52,8 @@
     },
     {
       "path": "notices/native-runtime.cdx.json",
-      "sha256": "17a697c8240995cfd17176040af97fbf373212faaaef8b1510681d642c935bc5",
-      "bytes": 35834,
+      "sha256": "e9be2270c6ceff210d9158584433745d2ffe8e64e47324c345be00f72dbe4bea",
+      "bytes": 37058,
       "role": "notice"
     },
     {
@@ -64,20 +64,20 @@
     },
     {
       "path": "notices/text-cpu-build.json",
-      "sha256": "8ff250ab1e5d227a99ed975afc7af4f1d4d5c3d6809e6dc18ccff86734208529",
-      "bytes": 10771,
+      "sha256": "08bb6e470d6e35fed07f93c7d0ce2227071b2e6f54f34127e1aa9eb76a75e067",
+      "bytes": 10949,
       "role": "notice"
     },
     {
       "path": "notices/text-cpu-cmake.txt",
-      "sha256": "44a92398ba6e9130f74f8e82c1e883956e2da269ddb54ca7d79e9d2f3581076d",
-      "bytes": 25587,
+      "sha256": "1c61ec7dd5f0ec5744f7dce7fae53bcc599799060e99a300ca1ff1e6043838c9",
+      "bytes": 25643,
       "role": "notice"
     },
     {
       "path": "notices/text-cpu-ggml-cmake.txt",
-      "sha256": "df85f917cfa232031388bd6e27ccf738ce3f2d9999c18781416ab7ba4b04c73f",
-      "bytes": 32381,
+      "sha256": "956e7cc982d691a3a2e829cededa2b177bc2088d96a5179863904ea52145ac7e",
+      "bytes": 32425,
       "role": "notice"
     },
     {
@@ -118,20 +118,20 @@
     },
     {
       "path": "notices/text-vulkan-build.json",
-      "sha256": "a47c37ffd02056e15e116e2851ff5a40b0847d3d08d42492e383d53903c3e507",
-      "bytes": 11552,
+      "sha256": "d4cf0b2b8643257cd2cd2bd85df512663d4919fd9db2c6f7ae98d478aa53896f",
+      "bytes": 11730,
       "role": "notice"
     },
     {
       "path": "notices/text-vulkan-cmake.txt",
-      "sha256": "aaad418c6dec69d2ed1d3335ae28daf780ee32ec0ae25d7a555aff01c637fcfe",
-      "bytes": 26170,
+      "sha256": "c572b3248d449b9aa932475869cf108299644770f6e0e63f819f3588b050f193",
+      "bytes": 26226,
       "role": "notice"
     },
     {
       "path": "notices/text-vulkan-ggml-cmake.txt",
-      "sha256": "82a3c08bd6ba5588b7cfa7ee6d7e01a2655194b1651e28c21a513e9bb82e556d",
-      "bytes": 33738,
+      "sha256": "c4f35f2b2c8e003e08b71fe12f4e6ae2c6f108e6c1f8862d0fd04cdb59a4a395",
+      "bytes": 33782,
       "role": "notice"
     },
     {
@@ -148,38 +148,38 @@
     },
     {
       "path": "notices/whisper-cpu-build.json",
-      "bytes": 5657,
-      "sha256": "78f8a74e02c8ff416af5d009692ffaad4b4c5efa87b208517fa2866b5a0bcfcf",
+      "sha256": "b8d3562898b7d336b7fb9adc23bf13a411ec1bfdd9a2ee7cedd251aab4d6dca1",
+      "bytes": 6166,
       "role": "notice"
     },
     {
       "path": "notices/whisper-cpu-cmake.txt",
-      "bytes": 36128,
-      "sha256": "21a44a4465f46abf107a05413ec203a74c4ba588b5df325d27117497eeeeb222",
+      "sha256": "a667143d7815e9e9c46174d28f3139ce7b094bf3a109133753e01f56091e982a",
+      "bytes": 34699,
       "role": "notice"
     },
     {
       "path": "notices/whisper-cpu-compiler.cmake",
-      "bytes": 6453,
-      "sha256": "cfa78c14a8984729bfb4a4e30137a24f4d66a3525a0fa663079f6bfb30818923",
+      "sha256": "11decd31f4ab9caaa610121ef5af4e198e40eda2f28b05b5a33dac77856a0e00",
+      "bytes": 5449,
       "role": "notice"
     },
     {
       "path": "notices/whisper-vulkan-build.json",
-      "bytes": 6058,
-      "sha256": "3791a56e66d716409425a12a279369bb1d12f23c339d2049c2334840c9e2c361",
+      "sha256": "443f9060084e8804f6d9a3ccabb42619f384ce0067058b3acd17eaf2d101dae6",
+      "bytes": 6585,
       "role": "notice"
     },
     {
       "path": "notices/whisper-vulkan-cmake.txt",
-      "bytes": 37445,
-      "sha256": "44cb3d3677850ab02d54e485e613919c81329126d31d61337a1f06df2827f686",
+      "sha256": "d4176ab563157a28b359e399f442dddde44d722e0d50a5a82e5deb3c746054ec",
+      "bytes": 36047,
       "role": "notice"
     },
     {
       "path": "notices/whisper-vulkan-compiler.cmake",
-      "bytes": 6453,
-      "sha256": "cfa78c14a8984729bfb4a4e30137a24f4d66a3525a0fa663079f6bfb30818923",
+      "sha256": "11decd31f4ab9caaa610121ef5af4e198e40eda2f28b05b5a33dac77856a0e00",
+      "bytes": 5449,
       "role": "notice"
     },
     {
@@ -190,326 +190,326 @@
     },
     {
       "path": "notices/writer-whisper-source.txt",
-      "bytes": 829,
-      "sha256": "dc1fdc1686166e45761b2fbee6ab343c83543d8e035b138b9081c43f4dffc8ac",
+      "sha256": "d85cfa7c17276ab6d9c1f1819c553b7946a0b28d170aa046cf8ddc0a78933778",
+      "bytes": 931,
       "role": "notice"
     },
     {
       "path": "runtime/ffmpeg/ffmpeg.exe",
-      "bytes": 2329600,
-      "sha256": "33a580089d0f1a1a75944c7d614b9e7c20dca794b9bd166072d7dc0e51c53b57",
+      "sha256": "18ec46b605da28933281b7095c876b1629bf462af12545d48b479be359375711",
+      "bytes": 2341888,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-base.dll",
-      "sha256": "4d514ee5d3d7bdde10529a94ca848e47d55c248379a7ddcbb7b847a9e2391fb6",
-      "bytes": 890368,
+      "sha256": "824d56b84879d9a316f2433aef63a3542ea1bfe38411e96574b36fe40f5fba7e",
+      "bytes": 890880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-alderlake.dll",
-      "sha256": "8054e05a2da7880dbe08ac764b14ed35847033ddee7bc0f26dae4e864d9de8d9",
-      "bytes": 1206272,
+      "sha256": "5866fe00e6f397e5ea2184fb243237ecc59810c17500e47dd4f67771adf3de4a",
+      "bytes": 1208832,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-cannonlake.dll",
-      "sha256": "3189c4277d0dffdf439b4bcddae19c9b34305340ab5d70dcad5d79029e730186",
-      "bytes": 1321472,
+      "sha256": "3487a39ecebeeee3c95f1cb6e8df2def62ab46ddeced4bdf88ee61c7e2b14a98",
+      "bytes": 1324032,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-cascadelake.dll",
-      "sha256": "3208d141e22f5c689c6d9785d67f252e1360df6aaa1e491ba3bc7d0433a65c15",
-      "bytes": 1303040,
+      "sha256": "b0d102f348d67a12d0a6ec2f5291a9b398439d75f061f82de95115d0b1dbd27e",
+      "bytes": 1305088,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-haswell.dll",
-      "sha256": "8eeb2760f249bf579600c25724ad48f966ea83275b994ead5c6ee9f524968626",
-      "bytes": 1210880,
+      "sha256": "f09ab6bb1ba0abfb7218af8a5b006643c63b5f3e7154623892286fd9a87d4158",
+      "bytes": 1212928,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-icelake.dll",
-      "sha256": "b5d3cb5e3b5353247d36a83934bd9d6a3f836081ac4939b743e4a346d9d3ea91",
-      "bytes": 1303040,
+      "sha256": "e43b0f9c905d36d637a40f4f488f9455b3427dc5d1b49271ce9eeaeb362cb8ff",
+      "bytes": 1305600,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-sandybridge.dll",
-      "sha256": "0131885fa74aca71ff06e96c145686469253abe678b324a27aaca8aa4569d736",
-      "bytes": 1196544,
+      "sha256": "b261e1f4a7f70631fcb5093862c73f7f25bfbe9e1b0bd7ea7f39cd6dd82b4ff1",
+      "bytes": 1198592,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-skylakex.dll",
-      "sha256": "566f17d9638d06a2a9d635e4f7d440558a4e32992fa92bad5d427864923881ff",
-      "bytes": 1320960,
+      "sha256": "fd5c4c2d0e70ba2295d66b71ec39773a69105842fe1d3d0116073aac02de12bf",
+      "bytes": 1323520,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-sse42.dll",
-      "sha256": "5bedd89625ec7726f045d7b185bffd89ee98deb5ee74c110c1eb3593aa39e7d5",
-      "bytes": 952832,
+      "sha256": "3864afd5ded9770779c884e3116a3e04e1f365dc78cf2ceeb3f847ebef3e4193",
+      "bytes": 954880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml-cpu-x64.dll",
-      "sha256": "6bddff68c0ffd266fe1c46f6ca6030b35a84189e9dd605eaa91a957d3e76cf2d",
-      "bytes": 952832,
+      "sha256": "0a6d8ff070f4782f2a4c9e0d659eebfae6842d640a2b3d33c81444b73329dcf9",
+      "bytes": 954880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/ggml.dll",
-      "sha256": "af6b9c3ae4e75b015b1a5957a6d1f088feea487a8af75a97cbd3d9644812171f",
+      "sha256": "851a3129ed2b59a352094e72950f99713c4ca7480e453171a1c83aa0d311f4d0",
       "bytes": 102912,
       "role": "runtime"
     },
     {
       "path": "runtime/text/cpu/llama-server.exe",
-      "sha256": "01a55be89b1d2a707b87f854b6c0c3bc268703f7243bc3cfbee3e54d1575a158",
-      "bytes": 14103552,
+      "sha256": "dff0296ba21676dc28f55169214df951f63c5fe840dea25eb4d067326943e193",
+      "bytes": 14282752,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-base.dll",
-      "sha256": "4d514ee5d3d7bdde10529a94ca848e47d55c248379a7ddcbb7b847a9e2391fb6",
-      "bytes": 890368,
+      "sha256": "4cb267d2a65369a8bd566d87d3eda5bbd22cc58928c0266f24adf99828052e4d",
+      "bytes": 890880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-alderlake.dll",
-      "sha256": "8054e05a2da7880dbe08ac764b14ed35847033ddee7bc0f26dae4e864d9de8d9",
-      "bytes": 1206272,
+      "sha256": "91b4558880547c9f6fef91919d7b73d065165b7799a182cc4cbd9f2639e93522",
+      "bytes": 1208832,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-cannonlake.dll",
-      "sha256": "61e91daa7172e764d8e555503df150d7e9f2efe361c34d1f55460bff44299820",
-      "bytes": 1321472,
+      "sha256": "27c860d006927d50735aecb3d03454bb8bbdf0120ed255304a70efe5d8cbb44a",
+      "bytes": 1324032,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-cascadelake.dll",
-      "sha256": "fdafcb3e6b5599854c93d87ff49da238987404851c6e31ddaab03939715da2e7",
-      "bytes": 1303040,
+      "sha256": "db1f3467677732e867c8f279f87ef84c07024607373025e46e34f2ddaf7d14b4",
+      "bytes": 1305088,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-haswell.dll",
-      "sha256": "8eeb2760f249bf579600c25724ad48f966ea83275b994ead5c6ee9f524968626",
-      "bytes": 1210880,
+      "sha256": "46f93caf525ff5a7b3a8851c15bfbbd54c3b586dbf0e898bdd3bac55eee00e79",
+      "bytes": 1212928,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-icelake.dll",
-      "sha256": "e82a691069a813c3e0f4968b32b18a800579bf388abfa66382171e1679cba064",
-      "bytes": 1303040,
+      "sha256": "0edf8178202702196232f5ec11aba760074544c4491b3b89d1230b835e654926",
+      "bytes": 1305600,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-sandybridge.dll",
-      "sha256": "e40c404e25ca8c6bcadff37f63807d88452fa2e482df43e4fe388074f6d9366c",
-      "bytes": 1196544,
+      "sha256": "950df0b0c9de5ce1646255e80850c3d2093547ab9b23a34e92a7e2d8f16e2600",
+      "bytes": 1198592,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-skylakex.dll",
-      "sha256": "566f17d9638d06a2a9d635e4f7d440558a4e32992fa92bad5d427864923881ff",
-      "bytes": 1320960,
+      "sha256": "6c6db4591f8deccba826f439a15f05df9baf2062247ab8a537bb9c7ca71f4bef",
+      "bytes": 1323520,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-sse42.dll",
-      "sha256": "0af9f1f86e686f21f79263dc63a5ab28bfa12fd0612dab1e0d5bd356e6b72d2b",
-      "bytes": 952832,
+      "sha256": "d990b1bd23d035f2f76773104b8227c6330132a8341838084fc7af76e0833e17",
+      "bytes": 954880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-cpu-x64.dll",
-      "sha256": "9ebb628063f59dc58cd53812b438eb1ce69b540a73044c931d39cba09ad853d6",
-      "bytes": 952832,
+      "sha256": "a81e8e3e0a285941a62071e55df39b2452314543b94b90c8cba7763b59d0d2b9",
+      "bytes": 954880,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml-vulkan.dll",
-      "sha256": "fb1a069dae90ba345477417269ec8ff08d477447ac466d5e9bd4b6307359c4ac",
-      "bytes": 35397120,
+      "sha256": "da585707d1dc9b41a789b0416598a55a968be3cb47dc96073b10e39a2262c726",
+      "bytes": 35400704,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/ggml.dll",
-      "sha256": "7e98b6f3cd2cf39ee54dbf52b910599e6495ce6b1caff33de4593c68d4e5afd7",
+      "sha256": "2b48978baa3bbf1b65f9ec43616a071093059158b5b6f355746a2bbe107bb463",
       "bytes": 102912,
       "role": "runtime"
     },
     {
       "path": "runtime/text/vulkan/llama-server.exe",
-      "sha256": "eb98726e5b2941a811b3c76f43ce5759a08dc56727f255e00c87429e5f287ee0",
-      "bytes": 14103552,
+      "sha256": "25a8aaa6013b3b399b5494f5f267b5ea9f49295705dbb73d513176c31510b631",
+      "bytes": 14282752,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-base.dll",
-      "bytes": 945664,
-      "sha256": "7f3374fdc6cd0cdc923da5d503204cc769839269e2bfef3736948ca313e38c01",
+      "sha256": "9282a15531ee1c20926986d82bda906ee339eb0c0b66680f242b0238579080a6",
+      "bytes": 969728,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-alderlake.dll",
-      "bytes": 1091584,
-      "sha256": "5ff7e369949ced85be5e487be8f0b8de2add72a9caa4b553be14e4af2d629bc0",
+      "sha256": "8b7144ef0ee5a5283b994d1757115556a0e97506c7e76c46ae5ab0ccf0640a2b",
+      "bytes": 1072128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-cannonlake.dll",
-      "bytes": 1157120,
-      "sha256": "ac637e6cad52aa75e65d9034a5b74c988b9bf6dd68fc913dbc53c17b2b33c5d9",
+      "sha256": "aa7b75e1c90fd9b759d607f7ef57f781e57aee4cf7b6a2c75f3edfd3703c36a1",
+      "bytes": 1161216,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-cascadelake.dll",
-      "bytes": 1151488,
-      "sha256": "d0e7cc642a32d4fa2f90e3d3cb5727aeb99a71b111da516bb3c03c2f7bc60053",
+      "sha256": "3f8af9fae95ec581be520333fc3f3e33c02d4968235d68c3bacbae8a05a9a95f",
+      "bytes": 1155072,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-haswell.dll",
-      "bytes": 1095168,
-      "sha256": "bee97e5b01ec38f1881564516923a8ab38bc209392be8922b0ca0f29043c2f94",
+      "sha256": "87b3d4ff022fe9e785e3286cd19264a295060762d5b163ca202a1869b42c118b",
+      "bytes": 1075712,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-icelake.dll",
-      "bytes": 1150976,
-      "sha256": "f26cd30e8195d8fc9b806a595fd962e31242afe11f1a2fe2b36d1d1a4fc89c7c",
+      "sha256": "ba5ee87d99d1666e971fc5c5776e8439a3d3fb13ee5aa599d811f82e950527e9",
+      "bytes": 1155072,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-sandybridge.dll",
-      "bytes": 1072640,
-      "sha256": "c14f3731f0afe7dbd1e487cfccd9b7851f1596298fcf8dfb8fdcf1fdfeaf90a9",
+      "sha256": "7b2da1ce27c8b020d0033e4141e7fe6e036067cb5823540bd1afc80f2f2b8b52",
+      "bytes": 1057280,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-skylakex.dll",
-      "bytes": 1157120,
-      "sha256": "80efe94dc1e2901b1bcb4d1675e71e0faed703a246151c7cd59c8c1d09ebafc0",
+      "sha256": "8d63fddd850d537c726c036887c23b4abea17f3b164edc3938edc56fd4dfdc1c",
+      "bytes": 1161216,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-sse42.dll",
-      "bytes": 1010176,
-      "sha256": "75282736bc7d16b63a5977ed4e9569027bb97a190b394889fd15896b5f77acf4",
+      "sha256": "7759e753c76ff4489cc335b3e75749dea47068d8de578748e51f9da23c2e9278",
+      "bytes": 1008128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml-cpu-x64.dll",
-      "bytes": 1010176,
-      "sha256": "50a86483b4b65a3310202e206c9ab0445a45f031725ef9e06cd4b963af76f376",
+      "sha256": "305fc08e804aacb3cd2d2a90c8f2f0707f439e07c78f1c6c1f76fd5ad24e4b2e",
+      "bytes": 1008128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/ggml.dll",
-      "bytes": 183808,
-      "sha256": "537fe22deec7fe8828cf6135d6e3470cfd2e9225e3ff0a6b40e729ad7b38cf36",
+      "sha256": "da8f7a098e4d2a1a946647a4df6e59d24afad6bc92ca4ed2f6be02d18de6f2a7",
+      "bytes": 183296,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/whisper-server.exe",
-      "bytes": 1321984,
-      "sha256": "2fc1c38fb10deb60aba4c46743fa185f613f44ebceb2bcfae230604efdc6534a",
+      "sha256": "4b576620bf88ec4cd59a1e1a8d8f99ee022c55904bd742062398495edf49acfe",
+      "bytes": 1322496,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/cpu/whisper.dll",
-      "bytes": 988160,
-      "sha256": "6ddc323badefba5e9a0384fe5466737793527e63783cdbbd9e2a994f7ee88de2",
+      "sha256": "a505f5cbc4b0f9010f68df55342003228d62bd40efda8a60c2ca90001928642f",
+      "bytes": 991744,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-base.dll",
-      "bytes": 945664,
-      "sha256": "8eca98a2984a6cdb1c93156ef48d954a98038493afdb124bd8890cdf59fae435",
+      "sha256": "d10bcbf8b38c6342743192428a7a9ab90e0d3c449279a090dce4a50a311cd8e7",
+      "bytes": 969728,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-alderlake.dll",
-      "bytes": 1091584,
-      "sha256": "599329bde2b3b7934b2deff40190b5a47e520240cece2bdb78106698975c89ea",
+      "sha256": "08fd70935b32ebadf536f7e949c45237998d6ac07eeee98ac237fc294b55539e",
+      "bytes": 1072128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-cannonlake.dll",
-      "bytes": 1157120,
-      "sha256": "2b38f9e7c021f22904aa43e15d98a805b65e7605658c917d1651ec1723b77376",
+      "sha256": "c6f02d6123078477e8825fc8c536f64bc17ef40a6d02295e2ca56408c9e3d7a6",
+      "bytes": 1161216,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-cascadelake.dll",
-      "bytes": 1151488,
-      "sha256": "e22ccaf0d52a9acdb57f804c3b75ea7a52079a5b37a36ac3530db30052c06eac",
+      "sha256": "6da44f2104401e7760deb2136a2788248fdc3cd88f566c63999f58ffd77a0607",
+      "bytes": 1155072,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-haswell.dll",
-      "bytes": 1095168,
-      "sha256": "5ae6ea33deeab41f55ee4284c51b71c1c19c19afe039846dcdd3c4bf6bba235d",
+      "sha256": "40de461c6b58f2553179dc5d6a2865ec1fb9cde7dd4e174eafc84b845c649ce0",
+      "bytes": 1075712,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-icelake.dll",
-      "bytes": 1150976,
-      "sha256": "676b97964854109037394785f14ea830787ec4888653bec20d0113c54fb986e8",
+      "sha256": "d9039f8e2ba8bae6773fa2fac576daa765b89f13366b7e431150101ff5f3bd7a",
+      "bytes": 1155072,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-sandybridge.dll",
-      "bytes": 1072640,
-      "sha256": "ca9ac838b8953e2251b9fcc4a8e907902efeee868e30dfe22ccb772ed18710c1",
+      "sha256": "a4a0b7654b07102857f75b255c1a9c3cee7071299f57af40cef6b6bf56a4bb61",
+      "bytes": 1057280,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-skylakex.dll",
-      "bytes": 1157120,
-      "sha256": "9dffc653c42293ab2439f4cb9c8ed0834d9edddfde67ba93305e65f9caf1e171",
+      "sha256": "8bba0c6aa405d66f393995ff5c5427edbf464c6e99c339743c2634b23bef6a0f",
+      "bytes": 1161216,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-sse42.dll",
-      "bytes": 1010176,
-      "sha256": "3c3ef375b4a3f7633e51db1a993665d893a85eeefb48abc072185deb1ee6336e",
+      "sha256": "c1320b4d97b1d379ed862b286ba85f09a9d98cd471f1fbc40807180a98eb507f",
+      "bytes": 1008128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-cpu-x64.dll",
-      "bytes": 1010176,
-      "sha256": "f0bacf388b5c8e308b0bf9e4f1f5d57c29d409658bb1475053ded31d2363aa97",
+      "sha256": "6c3733330a86aec54f5e1de396a6c279871df7365b0808e985138061e0466dfd",
+      "bytes": 1008128,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml-vulkan.dll",
-      "bytes": 44459008,
-      "sha256": "f98c70f95800570cc7900a0e8e72cf598082136f08fd35f42de1cc2871036528",
+      "sha256": "76183eaf0554c12325015309616322eb4a1c10f5e6f8a025658cb4fc1a176610",
+      "bytes": 44458496,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/ggml.dll",
-      "bytes": 183808,
-      "sha256": "603799dde44a27f9f8b6e5504ab3f7ff19c4c32f10bf2757c4d9b46c90159fae",
+      "sha256": "6e486f3baf31f5682be173e514f4d47ba1bbf4a65b8093f0f37290331443fcad",
+      "bytes": 183296,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/whisper-server.exe",
-      "bytes": 1321984,
-      "sha256": "28907ac2aabf3c591201be0d708acb43d8acaef3061ef36f2c232917f74d7bef",
+      "sha256": "74afbb0c8b1cb0662cace4373601059146522f6717ae4ceb67730ad8e5b0bf98",
+      "bytes": 1322496,
       "role": "runtime"
     },
     {
       "path": "runtime/whisper/whisper.dll",
-      "bytes": 988160,
-      "sha256": "1fbefcae7f138d7f37d23fa05ccbb05c7f6aeddb8a643b2c3d3be92e4e38213f",
+      "sha256": "e5f26dedbce5f7c920fffe8b2a2c153992e29ea13ebad86154ca25ed8ff3a0f8",
+      "bytes": 991744,
       "role": "runtime"
     }
   ],

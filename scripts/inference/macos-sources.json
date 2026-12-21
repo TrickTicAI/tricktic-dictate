@@ -4,27 +4,27 @@
     "source_url": "https://github.com/ggml-org/whisper.cpp"
   },
   "llama": {
-    "tag": "b11393",
-    "revision": "dbe4c3ed42343f0a7ba0fd7e808ffeaca404d29f",
+    "tag": "b12658",
+    "revision": "03813c56e47f6cd7a9b9bc2ad8edcebed88ce342",
     "source_url": "https://github.com/ggml-org/llama.cpp",
-    "reason": "MW-SEC-30: native Mac CPU/Metal source builds use the fixed chat-parser revision; Windows evidence is not Mac acceptance."
+    "reason": "Native Mac CPU/Metal source builds use the same release as Windows: b12658 is the oldest release with the upstream fixes for CVE-2026-137057 (b12604) and CVE-2026-137567 (b12658), after CVE-2026-119052 (b11935) and CVE-2026-133710 (b12556)."
   },
   "ffmpeg": {
-    "version": "8.0.3",
-    "source_url": "https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz",
-    "bytes": 11407656,
-    "sha256": "6136812ea6d4e68bdba27e33c2a94382711cdf4f8602ffef056ff792bd6f9818",
-    "signature_url": "https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz.asc",
-    "signature_sha256": "975f9512458fc39cacf35a9496f51c9d82e3a3b684a9db111bedcfa523f2b2b8",
+    "version": "8.0.4",
+    "source_url": "https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz",
+    "bytes": 11472624,
+    "sha256": "4ac09a40b68b0d5328c195b264ed92021d821bfc26dfba80c3be25c47aec2e3a",
+    "signature_url": "https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz.asc",
+    "signature_sha256": "b938fc0e8ca426bc567d0534b31436671d963a0fa2edba3c23d3fe9f08193d76",
     "signer_fingerprint": "FCF986EA15E6E293A5644F10B4322F04D67658D8",
-    "verified_on": "2026-09-20"
+    "verified_on": "2026-12-21"
   },
   "miniaudio": {
-    "revision": "dc3b628ddf25dbf7bdc6d39035240d9d933617af",
-    "url": "https://raw.githubusercontent.com/mackron/miniaudio/dc3b628ddf25dbf7bdc6d39035240d9d933617af/miniaudio.h",
-    "sha256": "bae77adc1ed1175f01b444e188e0758560eca815118e12803aa879a12d6642b7",
-    "reason": "MW-SEC-30: replace the vendored 0.11.25 WAV BEXT parser with the pinned upstream fix; verify native builds and preserve source/license attribution.",
-    "license_url": "https://raw.githubusercontent.com/mackron/miniaudio/dc3b628ddf25dbf7bdc6d39035240d9d933617af/LICENSE",
+    "revision": "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6",
+    "url": "https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h",
+    "sha256": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e",
+    "reason": "miniaudio 0.11.26 (CVE-2026-150624 fix 877ea4a) replaces the dc3b628 development head; matches the b12658 vendored header.",
+    "license_url": "https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/LICENSE",
     "license_sha256": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb"
   }
 }
