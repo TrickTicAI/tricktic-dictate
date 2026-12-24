@@ -148,6 +148,41 @@ class AccountSyncTest : InstrumentationTestCase() {
         assertEquals(2L, dictionaryRecords().values.single().getLong("revision"))
     }
 
+    fun testARefusedChangeIsSetAsideAndTheRestUploads() {
+        val sync = engine()
+        enable(sync)
+        // The first change queued is the one the rules deny; those behind it must still go up.
+        CompanionPreferences(context).saveDocument(dictionary("hints" to hint("one"), "hints" to hint("two"), "hints" to hint("three")))
+        val refusedId = entries().keys.min()
+        cloud.deny = { writes -> writes.any { it.path.endsWith("/records/$refusedId") } }
+        sync.kick().let { runBlocking { it.join() } }
+        assertEquals((entries() - refusedId).keys, dictionaryRecords().keys)
+        assertEquals(0, sync.status.value.pending)
+        assertEquals(1, sync.status.value.failed)
+        assertNull("the pass itself succeeded", sync.status.value.problem)
+        assertEquals("the change stays on the phone", 3, entries().size)
+        // Not resent on every pass, but Sync now tries it again once the rules accept it.
+        cloud.deny = null
+        runBlocking { sync.kick().join() }
+        assertEquals(1, sync.status.value.failed)
+        sync.pass()
+        assertEquals(0, sync.status.value.failed)
+        assertEquals(entries().keys, dictionaryRecords().keys)
+    }
+
+    fun testARefusedChangeIsForgottenWhenItsEntryIsRemoved() {
+        val sync = engine()
+        enable(sync)
+        cloud.deny = { writes -> writes.any { it.path.contains("/records/") } }
+        CompanionPreferences(context).saveDocument(dictionary("hints" to hint("short-lived")))
+        sync.pass()
+        assertEquals(1, sync.status.value.failed)
+        CompanionPreferences(context).saveDocument(dictionary())
+        sync.pass()
+        assertEquals(0, sync.status.value.failed)
+        assertTrue(dictionaryRecords().isEmpty())
+    }
+
     fun testLostAcknowledgementIsRetriedWithoutDuplicating() {
         CompanionPreferences(context).saveDocument(dictionary("hints" to hint("once")))
         val sync = engine()

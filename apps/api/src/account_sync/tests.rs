@@ -1268,6 +1268,239 @@ async fn a_deleted_entry_is_not_resurrected_by_a_stale_edit() {
     assert_eq!(a.stores.get().vocabulary.hints[0].text, "edited offline");
 }
 
+fn add_hint(d: &Device, text: &str) {
+    d.stores.edit(|l| {
+        l.vocabulary.hints.push(HintEntry {
+            id: None,
+            text: text.into(),
+            enabled: true,
+        })
+    });
+}
+async fn cloud_hints(remote: &MemoryRemote) -> Vec<String> {
+    let records = remote.records().await.unwrap();
+    records
+        .into_iter()
+        .filter_map(|r| match r.content {
+            Some(super::wire::Data::Entry(super::wire::Entry::Hint { text, .. })) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The 2026-12-02 incident: the live rules refused the first queued setting and
+/// 77 dictionary entries behind it never uploaded.
+#[tokio::test]
+async fn a_refused_change_is_set_aside_and_the_rest_uploads() {
+    use super::sync::Refusal;
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(device(default_settings(), &[]), Caps::default()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    let language = SettingKey::UiLanguage.id();
+    cloud.lock().unwrap().denied.insert(language);
+    a.stores.edit(|l| l.settings.ui_language = TextLanguage::He);
+    add_hint(&a, "Metrix");
+    add_hint(&a, MIXED);
+    assert_eq!(
+        a.engine.run(&key, &remote, &yes).await.unwrap(),
+        Cycle::Synced
+    );
+    let mut uploaded = cloud_hints(&remote).await;
+    uploaded.sort();
+    let mut wanted = vec!["Metrix".to_owned(), MIXED.to_owned()];
+    wanted.sort();
+    assert_eq!(uploaded, wanted, "the accepted changes went up");
+    let status = a.engine.status(&key).await.unwrap();
+    assert_eq!((status.pending, status.last_error), (0, None));
+    assert_eq!(status.refused.len(), 1);
+    assert_eq!(status.refused[0].key, Some(SettingKey::UiLanguage));
+    assert_eq!(status.refused[0].local, Some(json!("he")));
+    assert_eq!(status.refused[0].reason, Refusal::Denied);
+    assert!(matches!(
+        a.stores.get().settings.ui_language,
+        TextLanguage::He
+    ));
+
+    // Unchanged, it is not sent again on every cycle, also after a restart.
+    cloud.lock().unwrap().denied.clear();
+    let engine = Engine::open(
+        a._dir.path().join("account-sync/accounts"),
+        a.service.clone(),
+    )
+    .await
+    .unwrap();
+    engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(engine.status(&key).await.unwrap().refused.len(), 1);
+    // "Sync now" tries it again, and it goes up once the account accepts it.
+    engine.retry_refused(&key).await.unwrap();
+    assert_eq!(engine.status(&key).await.unwrap().refused.len(), 1);
+    engine.run(&key, &remote, &yes).await.unwrap();
+    assert!(engine.status(&key).await.unwrap().refused.is_empty());
+    let stored = remote.records().await.unwrap();
+    let record = stored.iter().find(|r| r.id == language).unwrap();
+    assert_eq!(record.revision, 2);
+}
+
+#[tokio::test]
+async fn a_refused_change_that_is_edited_or_undone_is_forgotten() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(device(default_settings(), &[]), Caps::default()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    let id = SettingKey::InputLanguage.id();
+    let before = a.stores.get().settings.transcription.input_language;
+    let set = |language: InputLanguage| {
+        a.stores
+            .edit(|l| l.settings.transcription.input_language = language)
+    };
+    cloud.lock().unwrap().denied.insert(id);
+    set(InputLanguage::En);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(a.engine.status(&key).await.unwrap().refused.len(), 1);
+    // A different value is a new change, tried at once.
+    set(InputLanguage::Mixed);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    let refused = a.engine.status(&key).await.unwrap().refused;
+    assert_eq!(refused[0].local, Some(json!("mixed")));
+    // Back to what the account has: nothing is left to refuse.
+    set(before);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert!(a.engine.status(&key).await.unwrap().refused.is_empty());
+}
+
+#[tokio::test]
+async fn a_network_failure_still_stops_the_cycle_and_keeps_the_order() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(device(default_settings(), &[]), Caps::default()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    add_hint(&a, "first");
+    add_hint(&a, "second");
+    // The first commit's reply is lost: nothing after it may be sent.
+    let commits = cloud.lock().unwrap().commits;
+    cloud.lock().unwrap().lose_next_reply = true;
+    assert_eq!(
+        a.engine.run(&key, &remote, &yes).await.unwrap(),
+        Cycle::Deferred
+    );
+    assert_eq!(cloud.lock().unwrap().commits, commits + 1);
+    let status = a.engine.status(&key).await.unwrap();
+    assert_eq!(status.pending, 2);
+    assert!(status.refused.is_empty());
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert_eq!(cloud_hints(&remote).await.len(), 2);
+}
+
+#[tokio::test]
+async fn deleting_the_same_entry_on_two_devices_is_not_a_conflict() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(device(default_settings(), &["doomed"]), Caps::default()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    let b = open(device(default_settings(), &[]), Caps::default()).await;
+    join(&b, &remote, BTreeMap::new()).await;
+    // Both delete it; A's deletion lands after B's pull, before B's push.
+    b.stores.edit(|l| l.vocabulary.hints.clear());
+    let racing = DeletedMeanwhile {
+        inner: remote.clone(),
+        other: &a,
+        key: key.clone(),
+        done: Default::default(),
+    };
+    b.engine.run(&key, &racing, &yes).await.unwrap();
+    assert!(racing.done.load(std::sync::atomic::Ordering::SeqCst));
+    let commits = cloud.lock().unwrap().commits;
+    for _ in 0..2 {
+        let status = b.engine.status(&key).await.unwrap();
+        assert!(status.conflicts.is_empty(), "{:?}", status.conflicts);
+        assert_eq!((status.pending, status.refused.len()), (0, 0));
+        b.engine.run(&key, &remote, &yes).await.unwrap();
+    }
+    assert_eq!(cloud.lock().unwrap().commits, commits, "nothing is resent");
+}
+
+/// Another device deletes its entry between this device's pull and its push.
+struct DeletedMeanwhile<'a> {
+    inner: MemoryRemote,
+    other: &'a Device,
+    key: AccountRef,
+    done: std::sync::atomic::AtomicBool,
+}
+#[async_trait::async_trait]
+impl super::sync::Remote for DeletedMeanwhile<'_> {
+    async fn account(&self) -> Result<Option<Account>, super::sync::RemoteError> {
+        self.inner.account().await
+    }
+    async fn create_account(&self) -> Result<Account, super::sync::RemoteError> {
+        self.inner.create_account().await
+    }
+    async fn set_consent(
+        &self,
+        next: &super::wire::Consent,
+    ) -> Result<Option<Account>, super::sync::RemoteError> {
+        self.inner.set_consent(next).await
+    }
+    async fn records(&self) -> Result<Vec<super::wire::Record>, super::sync::RemoteError> {
+        self.inner.records().await
+    }
+    async fn commit(
+        &self,
+        op: &super::wire::Operation,
+    ) -> Result<super::wire::Decision, super::sync::RemoteError> {
+        if !self.done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.other.stores.edit(|l| l.vocabulary.hints.clear());
+            let run = self.other.engine.run(&self.key, &self.inner, &yes);
+            assert_eq!(run.await.unwrap(), Cycle::Synced);
+        }
+        self.inner.commit(op).await
+    }
+}
+
+/// A state file from 0.41.8 or earlier: no `refused`, and the "deleted or
+/// deleted?" conflicts those versions recorded.
+#[tokio::test]
+async fn an_older_state_file_opens_and_drops_its_empty_conflicts() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let remote = MemoryRemote {
+        auth_uid: "user-a".into(),
+        cloud: cloud.clone(),
+    };
+    let key = account("user-a");
+    let a = open(device(default_settings(), &[]), Caps::default()).await;
+    join(&a, &remote, BTreeMap::new()).await;
+    let dir = a._dir.path().join("account-sync/accounts");
+    let path = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "json"))
+        .unwrap();
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(state.as_object_mut().unwrap().remove("refused").is_some());
+    state["conflicts"] = json!([{ "id": Uuid::new_v4(), "category": "dictionary",
+        "remote": null, "local": null }]);
+    std::fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+    assert_eq!(a.engine.status(&key).await.unwrap().conflicts.len(), 1);
+    a.engine.run(&key, &remote, &yes).await.unwrap();
+    assert!(a.engine.status(&key).await.unwrap().conflicts.is_empty());
+}
+
 #[tokio::test]
 async fn turning_sync_off_fences_other_devices_queued_work() {
     let cloud = Arc::new(Mutex::new(Cloud::default()));
@@ -1417,6 +1650,54 @@ mod emulator {
             d.engine.run(&key(uid), remote, &yes).await.unwrap(),
             Cycle::Synced
         );
+    }
+
+    const RULES: &str = include_str!("../../../../infra/firebase/firestore.rules");
+    async fn load_rules(content: &str) {
+        let url = format!(
+            "http://{}/emulator/v1/projects/{PROJECT}:securityRules",
+            host().unwrap()
+        );
+        let body =
+            json!({ "rules": { "files": [{ "name": "firestore.rules", "content": content }] } });
+        let reply = client().put(url).json(&body).send().await.unwrap();
+        assert!(reply.status().is_success(), "{}", reply.status());
+    }
+
+    /// The 2026-12-02 incident with a real denial: live rules that predate a
+    /// setting refuse it, and everything queued with it still uploads.
+    #[tokio::test]
+    #[ignore = "needs the Firestore emulator"]
+    async fn outdated_live_rules_refuse_one_setting_and_nothing_else() {
+        assert!(host().is_some(), "run through firestore-rules.mjs --rust");
+        let uid = format!("user-{}", Uuid::new_v4().simple());
+        let cloud = remote(&uid, &uid);
+        let a = open(device(default_settings(), &[]), Caps::default()).await;
+        join(&a, &uid, &cloud).await;
+        let known = "key == 'ui_language'";
+        assert!(RULES.contains(known));
+        load_rules(&RULES.replace(known, "key == 'not_deployed_yet'")).await;
+        a.stores.edit(|l| l.settings.ui_language = TextLanguage::He);
+        add_hint(&a, "Metrix");
+        add_hint(&a, MIXED);
+        let cycle = a.engine.run(&key(&uid), &cloud, &yes).await;
+        let outdated = a.engine.status(&key(&uid)).await.unwrap();
+        let uploaded = cloud.records().await.unwrap();
+        // Deploying the current rules and pressing Sync now heals it.
+        load_rules(RULES).await;
+        assert_eq!(cycle.unwrap(), Cycle::Synced);
+        assert_eq!((outdated.pending, outdated.last_error), (0, None));
+        assert_eq!(outdated.refused.len(), 1);
+        assert_eq!(outdated.refused[0].key, Some(SettingKey::UiLanguage));
+        let hints = uploaded
+            .iter()
+            .filter(|r| r.category == Category::Dictionary)
+            .count();
+        assert_eq!(hints, 2);
+        a.engine.retry_refused(&key(&uid)).await.unwrap();
+        a.engine.run(&key(&uid), &cloud, &yes).await.unwrap();
+        let healed = a.engine.status(&key(&uid)).await.unwrap();
+        assert!(healed.refused.is_empty());
     }
 
     #[tokio::test]

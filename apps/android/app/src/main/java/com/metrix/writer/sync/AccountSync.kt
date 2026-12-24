@@ -90,6 +90,7 @@ class AccountSync(
     private val mutex = Mutex()
     private val again = AtomicBoolean()
     private val pullWanted = AtomicBoolean(true)
+    private val retryRefused = AtomicBoolean()
     private val current = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = current.asStateFlow()
     private var failures = 0
@@ -117,7 +118,8 @@ class AccountSync(
         return scope.launch { mutex.withLock { while (again.getAndSet(false)) pass() } }
     }
 
-    fun syncNow(): Job { pullWanted.set(true); failures = 0; return kick() }
+    /** Also tries the changes the account refused earlier. */
+    fun syncNow(): Job { pullWanted.set(true); retryRefused.set(true); failures = 0; return kick() }
 
     // ---- Per-account durable state ----------------------------------------
 
@@ -204,6 +206,7 @@ class AccountSync(
         if (state == null || state.enabled().isEmpty() || state.getBoolean("paused")) { publish(null); return }
         publish(null, running = true)
         val cloud = cloudFor(account.projectId)
+        if (retryRefused.getAndSet(false)) state.getJSONObject("failed").let { failed -> failed.keys().forEach { failed.getJSONObject(it).put("at", 0L) } }
         try {
             // Queue first, offline or not: the outbox is durable before anything is sent.
             reconcile(state, account)
@@ -306,6 +309,8 @@ class AccountSync(
         for (category in state.enabled()) {
             val ids = projection.values.filter { it.category == category }.map { it.id } +
                 base.keys().asSequence().filter { base.getJSONObject(it).getString("category") == category }
+            // A refused change that no longer exists here has nothing left to retry.
+            failed.keys().asSequence().toList().filter { it !in ids && failed.getJSONObject(it).getString("category") == category }.forEach(failed::remove)
             for (id in ids.toSortedSet()) {
                 if (id in conflicts) continue
                 val local = projection[id]
@@ -314,13 +319,15 @@ class AccountSync(
                     local != null -> live(local.data)
                     known != null && category == "dictionary" && known.getJSONObject("content").getString("state") == "live" -> deleted
                     else -> null
-                } ?: continue
-                // A change the account refused is not retried unchanged; a new edit tries again.
+                }
+                if (desired == null) { failed.remove(id); continue }
+                // A change the account refused is not resent on every pass: a new edit, Sync now or
+                // REFUSED_RETRY_MS (rules corrected meanwhile, for example) tries again.
                 val refused = failed.optJSONObject(id)
-                if (refused != null && StrictJson.equal(refused.get("content"), desired)) continue
+                if (refused != null && StrictJson.equal(refused.get("content"), desired) && now() - refused.optLong("at") < REFUSED_RETRY_MS) continue
                 failed.remove(id)
                 if (local != null && !Contract.isData(category, id, local.data)) {
-                    failed.put(id, JSONObject().put("category", category).put("reason", "invalid_record").put("content", desired)); continue
+                    failed.put(id, JSONObject().put("category", category).put("reason", "invalid_record").put("content", desired).put("at", now())); continue
                 }
                 val pending = outbox.find { it.getJSONObject("op").getString("record_id") == id }
                 if (known != null && StrictJson.equal(known.get("content"), desired)) {
@@ -361,6 +368,11 @@ class AccountSync(
             .put("content", record.get("content")).put("generation", generation))
     }
 
+    private fun refuse(state: JSONObject, op: JSONObject, reason: String) {
+        state.getJSONObject("failed").put(op.getString("record_id"), JSONObject().put("category", op.getString("category"))
+            .put("reason", reason).put("content", op.get("content")).put("at", now()))
+    }
+
     /** Sends queued operations in order, each as one Firestore transaction planned by [Planner]. */
     private suspend fun dispatch(state: JSONObject, account: AccountKey, generation: Long, cloud: CloudStore) {
         while (true) {
@@ -370,7 +382,18 @@ class AccountSync(
             // Recorded before sending: an unanswered request is only ever retried unchanged.
             if (!entry.getBoolean("sent")) { entry.put("sent", true); state.setOutbox(listOf(entry) + state.outbox().drop(1)); save(state, account) }
             requireSignedIn(account)
-            val plan = authorized(account, generation) { token -> cloud.transaction(token) { read -> Planner.plan(account.uid, op, read = read).let { it to it.writes } } }
+            // The account document was just read with this credential, so a refusal here is about this
+            // one change: set it aside instead of holding up the rest. Other failures end the pass.
+            val plan = try {
+                authorized(account, generation) { token -> cloud.transaction(token) { read -> Planner.plan(account.uid, op, read = read).let { it to it.writes } } }
+            } catch (failure: CloudFailure) {
+                if (failure.kind != CloudFailure.Kind.DENIED && failure.kind != CloudFailure.Kind.INVALID) throw failure
+                requireSignedIn(account)
+                state.setOutbox(state.outbox().drop(1))
+                refuse(state, op, if (failure.kind == CloudFailure.Kind.DENIED) "denied" else "invalid_record")
+                save(state, account)
+                continue
+            }
             // The response applies only to the same account, epoch, generation and operation.
             requireSignedIn(account)
             val latest = state.outbox().firstOrNull()?.getJSONObject("op")
@@ -388,7 +411,7 @@ class AccountSync(
                 }
                 "deleted" -> {
                     val tombstone = authorized(account, generation) { cloud.get(it, Planner.record(account.uid, recordId)) }?.let(Planner::remoteRecord)
-                    if (tombstone == null || category != "dictionary") state.getJSONObject("failed").put(recordId, JSONObject().put("category", category).put("reason", "deleted").put("content", op.get("content")))
+                    if (tombstone == null || category != "dictionary") refuse(state, op, "deleted")
                     else if (op.getJSONObject("content").getString("state") == "deleted") remember(state, tombstone, op.getLong("consent_generation"))
                     else state.getJSONArray("conflicts").put(JSONObject().put("record_id", recordId).put("category", category).put("kind", "deleted")
                         .put("local", op.get("content")).put("server", tombstone))
@@ -402,7 +425,7 @@ class AccountSync(
                 }
                 "invalid_base" -> state.getJSONObject("base").remove(recordId)
                 "quota_exceeded" -> { state.setOutbox(listOf(entry) + state.outbox()); save(state, account); throw CloudFailure(CloudFailure.Kind.QUOTA) }
-                else -> state.getJSONObject("failed").put(recordId, JSONObject().put("category", category).put("reason", plan.status).put("content", op.get("content")))
+                else -> refuse(state, op, plan.status)
             }
             save(state, account)
         }
@@ -663,4 +686,6 @@ class AccountSync(
      * and dictionary are untouched.
      */
     fun forgetAccount(account: AccountKey) { file(account).delete(); publish(null) }
+
+    private companion object { const val REFUSED_RETRY_MS = 6 * 60 * 60_000L }
 }

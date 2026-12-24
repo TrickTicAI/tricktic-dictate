@@ -84,6 +84,7 @@ private fun transcriptProblem(kind: String) = when (kind) {
     val context = LocalContext.current
     val engine = remember { engineOverride ?: WriterAccounts.transcripts(context) }
     val status by engine.status.collectAsState()
+    LaunchedEffect(engine) { engine.refresh() }
     val snapshot by WriterAccounts.get(context).snapshots.collectAsState()
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }

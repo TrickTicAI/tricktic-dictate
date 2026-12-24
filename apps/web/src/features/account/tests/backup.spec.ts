@@ -101,7 +101,7 @@ test('undo is refused after later edits', async ({ page }) => {
 });
 
 test('signing in sends nothing; sync starts only after a confirmed preview', async ({ page }) => {
-  await open(page, { account_snapshot: signedIn, portable_status: status({ joined: [], paused: false, consent: null, pending: 0, conflicts: [], last_success_ms: null, last_error: null, notices: [] }),
+  await open(page, { account_snapshot: signedIn, portable_status: status({ joined: [], paused: false, consent: null, pending: 0, conflicts: [], refused: [], last_success_ms: null, last_error: null, notices: [] }),
     sync_preview: { preview: { ...preview, disposition: 'restore_and_sync', conflict_ids: [], dictionary: { ...preview.dictionary, conflicts: [] } }, cloud: { settings: 8, dictionary: 12 }, uploads: { dictionary: 3 }, enabled: { settings: true, dictionary: true } },
     sync_confirm: { state: 'applied', import_id: preview.import_id, local_revision: 4, rollback_snapshot_id: '33333333-3333-4333-8333-333333333333', outcomes: {}, theme: null } });
   await expect(page.getByText('Settings and dictionary sync is off')).toBeVisible();
@@ -117,7 +117,7 @@ test('signing in sends nothing; sync starts only after a confirmed preview', asy
 });
 
 test('conflicts show both values and turning off asks first', async ({ page }) => {
-  const sync = { joined: ['settings', 'dictionary'], paused: false, consent: { settings: true, dictionary: true }, pending: 2, last_success_ms: Date.now() - 120000, last_error: 'offline', notices: [],
+  const sync = { joined: ['settings', 'dictionary'], paused: false, consent: { settings: true, dictionary: true }, pending: 2, last_success_ms: Date.now() - 120000, last_error: 'offline', notices: [], refused: [],
     conflicts: [{ id: '00000000-0000-4000-8000-000000000002', category: 'settings', key: 'input_language', local: 'en', remote: 'he' }] };
   await open(page, { account_snapshot: signedIn, portable_status: status(sync) });
   await expect(page.getByText('Syncing settings and dictionary', { exact: true })).toBeVisible();
@@ -131,4 +131,37 @@ test('conflicts show both values and turning off asks first', async ({ page }) =
   expect((await calls(page)).some(call => call.command === 'sync_turn_off')).toBe(false);
   await page.getByRole('button', { name: 'Turn off on all devices' }).click();
   expect((await calls(page)).filter(call => call.command === 'sync_turn_off').map(call => call.args.category)).toEqual(['settings', 'dictionary']);
+});
+
+const syncing = (extra: Record<string, unknown> = {}) => status({ joined: ['settings', 'dictionary'], paused: false, consent: { settings: true, dictionary: true }, pending: 0,
+  conflicts: [], refused: [], last_success_ms: Date.now(), last_error: null, notices: [], ...extra });
+
+test('changes the account refused are listed while the rest keeps syncing', async ({ page }) => {
+  await open(page, { account_snapshot: signedIn, portable_status: syncing({ refused: [
+    { id: '00000000-0000-4000-8000-000000000001', category: 'settings', key: 'ui_language', local: 'he', reason: 'denied' },
+    { id: entry, category: 'dictionary', key: null, local: { kind: 'hint', enabled: true, text: 'שלום Writer' }, reason: 'invalid' },
+    { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', category: 'dictionary', key: null, local: null, reason: 'denied' }] }) });
+  await expect(page.getByText('Your account did not accept 3 changes')).toBeVisible();
+  await expect(page.getByText('Everything else keeps syncing.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Interface language: Hebrew')).toBeVisible();
+  await expect(page.getByText('Dictionary: שלום Writer')).toBeVisible();
+  await expect(page.getByText('A deleted dictionary entry')).toBeVisible();
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByRole('alert')).toContainText('Synced, except for the changes your account did not accept.');
+});
+
+test('sync now says how it went', async ({ page }) => {
+  await open(page, { account_snapshot: signedIn, portable_status: syncing() });
+  const now = page.getByRole('button', { name: 'Sync now' });
+  await now.click();
+  await expect(page.getByText('Everything is synced.')).toBeVisible();
+  expect((await calls(page)).find(call => call.command === 'sync_control')?.args).toEqual({ action: 'now' });
+  const reply = (command: string, value: unknown) => page.evaluate(([c, v]) => { (window as unknown as { replies: Replies }).replies[c as string] = v; }, [command, value] as const);
+  await reply('portable_status', syncing({ last_error: 'permission_denied' }));
+  await now.click();
+  await expect(page.getByRole('alert')).toContainText('Your account refused the connection.');
+  // The sign-in itself failed, so no cycle ran.
+  await reply('sync_control', { refuse: 'reauth_required' });
+  await now.click();
+  await expect(page.getByRole('alert')).toContainText('Sign in again');
 });

@@ -27,6 +27,17 @@ pub struct Portable {
     state_dir: std::path::PathBuf,
     pub(super) nudge: tokio::sync::Notify,
     pub(super) history: Arc<portable_api::history::History>,
+    /// Lets "Sync now" wait for a cycle that began after the press.
+    #[cfg(feature = "google-sign-in")]
+    cycles: tokio::sync::watch::Sender<Cycles>,
+}
+#[cfg(feature = "google-sign-in")]
+#[derive(Clone, Default)]
+struct Cycles {
+    started: u64,
+    finished: u64,
+    /// Why the last cycle could not reach the account at all, as a fixed kind.
+    failure: Option<String>,
 }
 impl Portable {
     async fn engine(&self) -> Result<Arc<Engine>> {
@@ -49,6 +60,8 @@ pub fn setup(app: &tauri::AppHandle, root: &std::path::Path) {
             root.join("State/account-history"),
             root.join("Accounts"),
         ),
+        #[cfg(feature = "google-sign-in")]
+        cycles: tokio::sync::watch::channel(Cycles::default()).0,
     });
     app.state::<Account>()
         .register(Arc::new(super::history_sync::Participant(
@@ -180,11 +193,17 @@ async fn background(app: tauri::AppHandle, portable: Arc<Portable>) {
             _ = tokio::time::sleep(wait) => {}
         }
         let before = *applied.borrow_and_update();
+        portable.cycles.send_modify(|c| c.started += 1);
+        let mut failure = None;
         let mut history_pending = false;
         let cycle = match remote(&account).await {
             Ok((key, generation, firestore)) => {
                 let current = still(&account, &key, generation);
                 let mut cycle = engine.run(&key, firestore.as_ref(), &current).await.ok();
+                if cycle.is_none() {
+                    // This device's own sync state could not be read or saved.
+                    failure = Some("unavailable".into());
+                }
                 if portable.history.status(&key).is_ok_and(|s| s.joined) {
                     let observed = super::history_sync::observe(&portable.history)
                         .await
@@ -206,7 +225,10 @@ async fn background(app: tauri::AppHandle, portable: Arc<Portable>) {
                 }
                 cycle
             }
-            Err(_) => None,
+            Err(kind) => {
+                failure = Some(kind);
+                None
+            }
         };
         wait = match cycle {
             Some(portable_api::sync::Cycle::Deferred) => {
@@ -218,8 +240,31 @@ async fn background(app: tauri::AppHandle, portable: Arc<Portable>) {
         if *applied.borrow_and_update() != before {
             emit(&app, "applied");
         }
+        portable.cycles.send_modify(|c| {
+            c.finished = c.started;
+            c.failure = failure;
+        });
         emit(&app, "status");
     }
+}
+
+/// Runs a cycle now and waits for it, so the page can say how it went. A slow
+/// first upload keeps running; the page then shows what is still waiting.
+#[cfg(feature = "google-sign-in")]
+async fn sync_now(portable: &Portable) -> Result<()> {
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+    let mut cycles = portable.cycles.subscribe();
+    let mine = cycles.borrow_and_update().started + 1;
+    portable.nudge.notify_one();
+    let done = tokio::time::timeout(LIMIT, cycles.wait_for(|c| c.finished >= mine)).await;
+    match done {
+        Ok(Ok(cycle)) => cycle.failure.clone().map_or(Ok(()), Err),
+        _ => Ok(()),
+    }
+}
+#[cfg(not(feature = "google-sign-in"))]
+async fn sync_now(_: &Portable) -> Result<()> {
+    Err("unavailable".into())
 }
 
 #[tauri::command]
@@ -458,7 +503,10 @@ pub async fn sync_control(
     let engine = state.engine().await?;
     let (key, _) = signed_in(&account).ok_or("not_signed_in")?;
     match action.as_str() {
-        "now" => {}
+        "now" => {
+            engine.retry_refused(&key).await.map_err(|e| e.message)?;
+            return sync_now(&state).await;
+        }
         "pause" => engine.set_paused(&key, true).await.map_err(|e| e.message)?,
         "resume" => engine
             .set_paused(&key, false)

@@ -208,8 +208,25 @@ function reportShown(message, via) {
     void api.core.invoke('overlay_action', { action: 'shown', shown }).catch(() => {});
   }));
 }
+/*
+ * "Nothing was heard" needs reading, not an answer, so it leaves by itself,
+ * whatever the setting for completed dictations says. Real failures stay. An
+ * always-visible panel goes back to idle instead of leaving the screen.
+ */
+const nothingHeard = ['silent_recording', 'no_speech', 'audio_missing'];
+const nothingHeardMs = 4000;
+function leaveNothingHeard() {
+  if (!alwaysVisible()) { void action('dismiss'); return; }
+  const rested = { ...current, state: 'idle', error_code: null };
+  current = undefined; // Same revision, so a resync cannot bring the notice back.
+  handlers.get('writer-session')({ payload: rested });
+}
 function scheduleDismiss() {
   clearTimeout(dismiss);
+  if (current?.state === 'error' && nothingHeard.includes(current.error_code)) {
+    dismiss = setTimeout(leaveNothingHeard, nothingHeardMs);
+    return;
+  }
   if (['idle', 'success', 'canceled'].includes(current?.state)) return; // Native owner hides immediately.
   if (preferences.auto_dismiss && current?.state === 'saved') {
     dismiss = setTimeout(() => { void action('dismiss'); }, preferences.completion_hold_ms);

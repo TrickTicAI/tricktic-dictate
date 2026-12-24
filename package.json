@@ -21,6 +21,7 @@
     "contracts:generate": "pnpm --filter @metrix-writer/contracts generate",
     "test:contracts": "pnpm --filter @metrix-writer/contracts test",
     "test:firestore-rules": "node scripts/smoke/account-sync/firestore-rules.mjs",
+    "check:firestore-rules": "node scripts/smoke/account-sync/rules-drift.mjs",
     "desktop:build": "node scripts/desktop/build.mjs",
     "desktop:installer": "node scripts/desktop/installer.mjs",
     "desktop:signing:setup": "node scripts/desktop/macos-signing.mjs",

@@ -16,6 +16,8 @@ pub struct Cloud {
     pub offline: bool,
     /// The next accepted commit is written but its reply is lost.
     pub lose_next_reply: bool,
+    /// Records whose writes the rules deny, as when live rules are outdated.
+    pub denied: std::collections::BTreeSet<Uuid>,
     pub commits: usize,
     pub links: BTreeMap<String, Links>,
 }
@@ -138,6 +140,9 @@ impl Remote for MemoryRemote {
                 decision,
                 links,
             } => {
+                if cloud.denied.contains(&op.record_id) {
+                    return Err(RemoteError::PermissionDenied);
+                }
                 cloud.links.entry(uid.clone()).or_default().extend(links);
                 cloud.records.insert((uid.clone(), op.record_id), *stored);
                 cloud.receipts.insert((uid, op.operation_id), receipt);

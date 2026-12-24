@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /** Immutable text versions only. Account workspaces never become native recording/retry stores. */
@@ -26,13 +27,18 @@ class TranscriptSync(
     val uploadsAllowed: Boolean = true,
     private val pageSize: Int = 100,
     private val autoContinue: Boolean = true,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val pullIntervalMs: Long = 15 * 60_000L,
+    private val sweepIntervalMs: Long = 7 * DAY_MS,
 ) : AccountParticipant {
+    private class CountRefused : Exception()
     data class Status(val enabled: Boolean = false, val pending: Int = 0, val problem: String? = null,
                       val records: List<JSONObject> = emptyList(), val moreWork: Boolean = false, val next: String? = null, val skipped: Int = 0, val account: AccountKey? = null)
     private val journal = TranscriptStore(context)
     private val workspace = AccountWorkspace(context.filesDir)
     private val mutex = Mutex()
     private val fence = AtomicLong()
+    private val pullWanted = AtomicBoolean()
     private val current = MutableStateFlow(Status())
     val status = current.asStateFlow()
     private var started = false
@@ -40,9 +46,9 @@ class TranscriptSync(
     private var failures = 0
     private fun file(account: AccountKey) = AtomicFile(File(workspace.directory(account), "transcripts.json"))
     private fun fresh() = JSONObject().put("enabled", false).put("records", JSONObject()).put("base", JSONObject())
-        .put("outbox", JSONObject()).put("excluded", JSONObject()).put("hidden", JSONObject()).put("failed", JSONObject()).put("skipped", 0).put("sent", JSONObject())
+        .put("outbox", JSONObject()).put("excluded", JSONObject()).put("hidden", JSONObject()).put("failed", JSONObject()).put("skipped", 0).put("sent", JSONObject()).put("seen", JSONObject())
     private val databases = mutableMapOf<AccountKey, TranscriptDatabase>()
-    private fun database(account: AccountKey) = databases.getOrPut(account) { TranscriptDatabase(file(account), setOf("records", "base", "outbox", "excluded", "hidden", "failed", "sent")) }
+    private fun database(account: AccountKey) = databases.getOrPut(account) { TranscriptDatabase(file(account), setOf("records", "base", "outbox", "excluded", "hidden", "failed", "sent", "seen")) }
     private fun load(account: AccountKey) = database(account).load(::fresh)
     private fun save(account: AccountKey, state: JSONObject) = database(account).save(state)
     private fun active(): Pair<AccountKey, Long> = session.snapshot().let {
@@ -70,16 +76,20 @@ class TranscriptSync(
         TranscriptStore.owner = { session.snapshot().account }
         session.subscribe { event ->
             if (event is AuthEvent.SessionInvalidated) { retry?.cancel(); current.value = Status() }
-            if (event is AuthEvent.Snapshot) kick()
+            if (event is AuthEvent.Snapshot) refresh()
         }
         PortableChanges.listen { kick() }
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { kick() }
         })
-        scope.launch { while (true) { delay(15 * 60_000L); kick() } }
+        scope.launch { while (true) { delay(pullIntervalMs); refresh() } }
         kick()
     }
+    /** Uploads local changes. Checks for other devices' changes only when a check is due. */
     fun kick(): Job = scope.launch { runOnce() }
+    /** Also checks the account now, without waiting for the next periodic check. */
+    fun refresh(): Job { pullWanted.set(true); return kick() }
+    private fun due(last: Long, interval: Long) = now().let { it < last || it - last >= interval }
 
     private var visibleLimit = 100
     suspend fun loadMore() = mutex.withLock {
@@ -143,6 +153,7 @@ class TranscriptSync(
             check(account, generation, localFence)
             state.put("consent", chosen).put("enabled", true).put("enrollment", chosen.getJSONObject("transcripts").getJSONObject("history").getString("enrollment_id"))
             state.remove("revoke")
+            state.put("swept_ms", 0L) // Joining reads the whole history once.
             save(account, state); publish(account, state)
         }
     }
@@ -164,6 +175,7 @@ class TranscriptSync(
         if (!uploadsAllowed) { publish(account, state, "privacy_hold"); return@withLock }
         val cloud = cloudFor(account.projectId)
         fun commit() = synchronized(TranscriptStore.LOCK) { check(account, generation, localFence); save(account, state) }
+        var wanted = false
         try {
             journal.scan()
             collect(state, account)
@@ -201,9 +213,13 @@ class TranscriptSync(
                     Planner.plan(account.uid, op, true, read).let { it to it.writes }
                 } }
                 val id = op.getString("record_id")
+                val seen = state.getJSONObject("seen")
+                // Includes the tombstones a family deletion wrote, so a later check has nothing to find.
+                result.writes.filter { it.path.contains("/records/") }.forEach { seen.put(it.data.getString("id"), it.data.getLong("revision")) }
                 when (result.status) {
                     "acknowledged" -> {
                         state.getJSONObject("base").put(id, result.record)
+                        if (result.writes.isEmpty()) seen.put(id, result.record!!.getLong("revision"))
                         if (op.getJSONObject("content").optString("state") == "deleted") hideFamily(state, id, account)
                         queue.remove(id)
                     }
@@ -229,18 +245,22 @@ class TranscriptSync(
             }
             collect(state, account); commit()
             if (state.getJSONObject("outbox").length() > 0) continueLater()
-            // Commit a page and its immutable UUID cursor together. A completed sweep
-            // wraps to page one so earlier concurrent changes and tombstones are revisited.
-            val after = state.optString("poll_cursor").takeIf { it.isNotEmpty() }
-            run {
-                val page = authorized(account, generation, localFence) { cloud.records(it, account.uid, "transcripts", after, pageSize) }
+            // Reads one page after [after] and up to [through], records what it held and returns the
+            // cursor for the next page, or null after the last.
+            suspend fun pull(after: String?, through: String? = null): String? {
+                val limit = pageSize
+                val page = authorized(account, generation, localFence) { cloud.records(it, account.uid, "transcripts", after, limit, through) }
                 val latest = authorized(account, generation, localFence) { cloud.get(it, Planner.account(account.uid)) }
                 if (!StrictJson.equal(latest?.optJSONObject("consent")?.optJSONObject("transcripts"), toggle) ||
                     latest?.optLong("account_epoch") != consent.getLong("account_epoch")) throw StaleAccountException()
+                val next = page.lastOrNull()?.getString("id")?.takeIf { page.size == limit }
+                if (next != null && (!Contract.isUuid(next) || (after != null && next <= after))) throw CloudFailure(CloudFailure.Kind.INVALID)
+                val seen = state.getJSONObject("seen")
                 for (remote in page) {
-                    try { Contract.checkRecord(Planner.remoteRecord(remote)) } catch (_: Exception) { state.put("skipped", state.optInt("skipped") + 1); continue }
                     val id = remote.getString("id")
-                    if (remote.getString("category") != "transcripts") continue
+                    val known = seen.has(id)
+                    seen.put(id, remote.getLong("revision"))
+                    try { Contract.checkRecord(Planner.remoteRecord(remote)) } catch (_: Exception) { if (!known) state.put("skipped", state.optInt("skipped") + 1); continue }
                     val base = state.getJSONObject("base").optJSONObject(id)
                     if (base != null && base.getLong("revision") >= remote.getLong("revision")) continue
                     state.getJSONObject("base").put(id, Planner.remoteRecord(remote))
@@ -249,11 +269,36 @@ class TranscriptSync(
                         state.getJSONObject("records").put(id, Planner.remoteRecord(remote))
                     }
                 }
+                // Whatever this page covered but did not hold is gone from the account.
+                val present = page.mapTo(HashSet()) { it.getString("id") }
+                val end = next ?: through
+                database(account).numbers("seen").map { it.first }
+                    .filter { it !in present && (after == null || it > after) && (end == null || it <= end) }.forEach(seen::remove)
+                return next?.takeIf { it != through }
+            }
+            wanted = pullWanted.getAndSet(false)
+            val cursor = state.optString("poll_cursor").takeIf { it.isNotEmpty() }
+            if (cursor != null || due(state.optLong("swept_ms"), sweepIntervalMs)) {
+                // A complete read: the first one, then an occasional safety net. One page per pass,
+                // committed with its cursor, so an interrupted read resumes where it stopped.
+                val next = pull(cursor)
+                state.put("poll_cursor", next ?: "")
+                if (next == null) state.put("swept_ms", now()).put("checked_ms", now())
                 commit()
-                val next = page.lastOrNull()?.getString("id")?.takeIf { page.size == pageSize }
-                if (next != null && (!Contract.isUuid(next) || (after != null && next <= after))) throw CloudFailure(CloudFailure.Kind.INVALID)
-                state.put("poll_cursor", next ?: ""); commit()
                 if (next != null) continueLater()
+            } else if (wanted || due(state.optLong("checked_ms"), pullIntervalMs)) {
+                try {
+                    HistoryCheck.run(database(account).numbers("seen"),
+                        count = { after, through, unchanged ->
+                            try { authorized(account, generation, localFence) { cloud.count(it, account.uid, "transcripts", after, through, unchanged) } }
+                            catch (error: CloudFailure) { if (error.kind in setOf(CloudFailure.Kind.DENIED, CloudFailure.Kind.INVALID)) throw CountRefused() else throw error }
+                        },
+                        read = { after, through -> var from = after; do { from = pull(from, through); commit() } while (from != null) })
+                } catch (_: CountRefused) {
+                    // Without counts only a complete read finds changes. Once a day, never on every pass.
+                    if (due(state.optLong("swept_ms"), DAY_MS)) { state.put("swept_ms", 0L); continueLater() }
+                }
+                state.put("checked_ms", now()); commit()
             }
             authorized(account, generation, localFence) { token -> cloud.transaction(token) { read ->
                 val path = Planner.device(account.uid, PortableStore.deviceId(context))
@@ -277,6 +322,7 @@ class TranscriptSync(
                 is AuthFailure -> error.kind.name.lowercase()
                 else -> "unavailable"
             }
+            if (wanted) pullWanted.set(true) // The retry still owes this check.
             publish(account, state, problem)
             if (problem in setOf("offline", "unavailable", "quota")) {
                 retry?.cancel(); val wait = (5_000L shl failures++.coerceAtMost(6)).coerceAtMost(300_000L)
@@ -388,4 +434,6 @@ class TranscriptSync(
             save(account, state); publish(account, state, "turned_off")
         }
     }
+
+    private companion object { const val DAY_MS = 24 * 60 * 60_000L }
 }

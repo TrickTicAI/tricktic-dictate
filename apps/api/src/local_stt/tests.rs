@@ -546,11 +546,40 @@ fn configuration_rejects_browser_controlled_paths_urls_and_model_names() {
     assert!(LocalProvider::new(Some(c)).is_err());
 }
 
+/// CI sets `CI_REQUIRE_TOOLS=1`: a missing tool then fails, naming the Ubuntu
+/// package, instead of skipping its test. Elsewhere the caller skips as before.
+fn missing_tool(package: &str, required: Option<&std::ffi::OsStr>) {
+    assert!(
+        required != Some(std::ffi::OsStr::new("1")),
+        "CI needs the `{package}` package: add it to .github/ci-runner/packages.txt"
+    );
+}
+
+fn ffmpeg_missing() -> bool {
+    let missing = !Path::new("/usr/bin/ffmpeg").exists();
+    if missing {
+        missing_tool("ffmpeg", std::env::var_os("CI_REQUIRE_TOOLS").as_deref());
+        eprintln!("ffmpeg absent: skipped real conversion");
+    }
+    missing
+}
+
+#[test]
+fn a_missing_tool_only_fails_where_ci_requires_it() {
+    missing_tool("ffmpeg", None);
+    missing_tool("ffmpeg", Some("0".as_ref()));
+    let failure = std::panic::catch_unwind(|| missing_tool("ffmpeg", Some("1".as_ref())));
+    let message = failure.unwrap_err();
+    assert!(message
+        .downcast_ref::<String>()
+        .unwrap()
+        .contains("`ffmpeg` package"));
+}
+
 #[tokio::test]
 async fn real_ffmpeg_converts_synthetic_audio_without_modifying_source() {
     let mut f = Fixture::new();
-    if !Path::new("/usr/bin/ffmpeg").exists() {
-        eprintln!("ffmpeg absent: skipped real conversion smoke");
+    if ffmpeg_missing() {
         return;
     }
     // 0.1 seconds of synthetic PCM silence; no private speech fixture.
@@ -620,7 +649,7 @@ async fn live_local_transcription() {
 
 #[tokio::test]
 async fn real_ffmpeg_handles_browser_webm_and_general_model_language_modes() {
-    if !Path::new("/usr/bin/ffmpeg").exists() {
+    if ffmpeg_missing() {
         return;
     }
     let mut f = Fixture::new();
@@ -722,7 +751,8 @@ async fn mixed_requests_redetect_each_phrase_and_never_return_partial_success() 
         f.options.selection.model = f.config.model.clone();
         f.options.input_language = InputLanguage::Mixed;
         if mode == "timeout" {
-            f.config.timeout = Duration::from_secs(3);
+            // Longer than either phrase's reply, shorter than both: one deadline covers them all.
+            f.config.timeout = Duration::from_secs(60);
         }
         let mut pcm: Vec<u8> = (0..32000).flat_map(|_| 12000_i16.to_le_bytes()).collect();
         pcm.extend(vec![0; 12800]);
@@ -744,7 +774,15 @@ async fn mixed_requests_redetect_each_phrase_and_never_return_partial_success() 
                             bodies.len()
                         };
                         if mode == "timeout" {
-                            tokio::time::sleep(Duration::from_secs(2)).await;
+                            // Each reply takes 40 s on a paused clock, so a busy machine cannot
+                            // use up the deadline before the second phrase is sent.
+                            tokio::time::pause();
+                            if index == 1 {
+                                tokio::time::advance(Duration::from_secs(40)).await;
+                                tokio::time::resume();
+                            } else {
+                                tokio::time::sleep(Duration::from_secs(40)).await;
+                            }
                         }
                         if mode == "oversized" {
                             (
@@ -801,7 +839,7 @@ async fn mixed_requests_redetect_each_phrase_and_never_return_partial_success() 
 
 #[tokio::test]
 async fn live_segments_are_reused_by_final_job_without_losing_tail_or_crossing_options() {
-    if !Path::new("/usr/bin/ffmpeg").exists() {
+    if ffmpeg_missing() {
         return;
     }
     let mut f = Fixture::new();
@@ -862,7 +900,7 @@ async fn live_segments_are_reused_by_final_job_without_losing_tail_or_crossing_o
 
 #[tokio::test]
 async fn growing_preview_closes_a_pause_before_speech_resumes_and_reuses_it() {
-    if !Path::new("/usr/bin/ffmpeg").exists() {
+    if ffmpeg_missing() {
         return;
     }
     let mut f = Fixture::new();

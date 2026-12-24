@@ -96,6 +96,42 @@ struct ConflictState {
     local: Option<Value>,
 }
 
+/// Why the account refused one change for good, as opposed to a failed exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// The account's rules do not accept this write.
+    Denied,
+    /// The account or the planner found the record itself invalid.
+    Invalid,
+}
+
+/// A change set aside so it cannot hold up the others. The value stays in the
+/// local stores; this only remembers what was refused, so it is not resent
+/// unchanged on every cycle.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct RefusedState {
+    category: Category,
+    /// The refused value, or `None` when the change was a deletion.
+    local: Option<Value>,
+    reason: Refusal,
+    at_ms: u64,
+}
+
+/// A refused change is tried again this often, so that a corrected account
+/// (new rules, for example) heals without the user doing anything.
+const REFUSED_RETRY_MS: u64 = 6 * 60 * 60 * 1000;
+
+impl ConflictState {
+    fn both_deleted(&self) -> bool {
+        self.local.is_none()
+            && self
+                .remote
+                .as_ref()
+                .is_none_or(|r| Record::decode(r).is_ok_and(|r| r.content.is_none()))
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct AccountState {
     version: u32,
@@ -110,6 +146,9 @@ struct AccountState {
     known: BTreeMap<Uuid, Value>,
     outbox: Vec<Value>,
     conflicts: Vec<ConflictState>,
+    /// Absent in state files written before refused changes were set aside.
+    #[serde(default)]
+    refused: BTreeMap<Uuid, RefusedState>,
     last_success_ms: Option<u64>,
     last_error: Option<RemoteError>,
     notices: Vec<Notice>,
@@ -134,12 +173,23 @@ pub struct ConflictView {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct RefusedView {
+    pub id: Uuid,
+    pub category: Category,
+    pub key: Option<SettingKey>,
+    pub local: Option<Value>,
+    pub reason: Refusal,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Status {
     pub joined: Vec<Category>,
     pub paused: bool,
     pub consent: Option<BTreeMap<Category, bool>>,
     pub pending: usize,
     pub conflicts: Vec<ConflictView>,
+    /// Changes the account did not accept; everything else keeps syncing.
+    pub refused: Vec<RefusedView>,
     pub last_success_ms: Option<u64>,
     pub last_error: Option<RemoteError>,
     pub notices: Vec<Notice>,
@@ -268,6 +318,17 @@ impl Engine {
                         .and_then(|r| Record::decode(r).ok())
                         .and_then(|r| r.content)
                         .map(|d| view_value(&d.encode())),
+                })
+                .collect(),
+            refused: state
+                .refused
+                .iter()
+                .map(|(id, r)| RefusedView {
+                    id: *id,
+                    category: r.category,
+                    key: SettingKey::from_id(id),
+                    local: r.local.as_ref().map(view_value),
+                    reason: r.reason,
                 })
                 .collect(),
             last_success_ms: state.last_success_ms,
@@ -429,6 +490,9 @@ impl Engine {
             state
                 .conflicts
                 .retain(|c| !categories.contains(&c.category));
+            state
+                .refused
+                .retain(|_, r| !categories.contains(&r.category));
             state.notices.clear();
             let keep: Vec<Record> = decode_records(&pending.records)
                 .into_iter()
@@ -515,6 +579,9 @@ impl Engine {
         // A kept value whose key, model or app support arrived since applies now.
         self.local.retry_kept().await?;
 
+        // Both sides deleted the record: there was never a choice to make.
+        state.conflicts.retain(|c| !c.both_deleted());
+
         // Pull: adopt remote changes this device has not edited since.
         let records: Vec<Record> = remote
             .records()
@@ -589,6 +656,22 @@ impl Engine {
             .map(|o| o.record_id)
             .collect();
         let conflicted: BTreeSet<Uuid> = state.conflicts.iter().map(|c| c.id).collect();
+        // Rebuilt from what this device still wants to send: a refused change
+        // that was edited, undone or is due again leaves the list here.
+        let refused = std::mem::take(&mut state.refused);
+        let mut still_refused = BTreeMap::new();
+        let now = local::now_ms();
+        let mut hold = |op: &Operation| {
+            let Some(r) = refused.get(&op.record_id) else {
+                return false;
+            };
+            let same = r.local == op.content.as_ref().map(|d| d.encode());
+            let hold = same && now.saturating_sub(r.at_ms) < REFUSED_RETRY_MS;
+            if hold {
+                still_refused.insert(op.record_id, r.clone());
+            }
+            hold
+        };
         let mut fresh = vec![];
         let binding = super::wire::Binding {
             uid: key.uid.clone(),
@@ -640,7 +723,9 @@ impl Engine {
             };
             if let Some(next) = next {
                 queued.insert(*id);
-                fresh.push(next);
+                if !hold(&next) {
+                    fresh.push(next);
+                }
             }
         }
         for (id, value) in &state.known {
@@ -657,9 +742,12 @@ impl Engine {
                 continue;
             }
             if let Some(next) = op(state, *id, k.category, k.revision, k.origin, None) {
-                fresh.push(next);
+                if !hold(&next) {
+                    fresh.push(next);
+                }
             }
         }
+        state.refused = still_refused;
         state.outbox.extend(fresh.iter().map(Operation::encode));
         self.save(key, state).await?;
 
@@ -675,11 +763,22 @@ impl Engine {
                 drop_op(state, &op.operation_id);
                 continue;
             }
-            let decision = remote.commit(&op).await?;
+            // The account and its records were read moments ago with the same
+            // credential, so a denied commit is about this one change. Every
+            // other failure (offline, busy, sign-in) stops the cycle in order.
+            let decision = match remote.commit(&op).await {
+                Err(RemoteError::PermissionDenied) => None,
+                other => Some(other?),
+            };
             if !still_current() {
                 return Err(RemoteError::Superseded.into());
             }
             drop_op(state, &op.operation_id);
+            let Some(decision) = decision else {
+                Self::refuse(state, op, Refusal::Denied);
+                self.save(key, state).await?;
+                continue;
+            };
             match decision {
                 Decision::Acknowledged(record) => {
                     state.known.insert(record.id, record.encode());
@@ -704,6 +803,18 @@ impl Engine {
                 ) => {
                     Self::stop(state, op.category);
                 }
+                Decision::Rejected(Rejection::Deleted) if op.content.is_none() => {
+                    // Already deleted in the account: both sides agree. The next
+                    // pull replaces this with the account's own tombstone.
+                    if let Some(mut known) = state
+                        .known
+                        .get(&op.record_id)
+                        .and_then(|v| Record::decode(v).ok())
+                    {
+                        known.content = None;
+                        state.known.insert(known.id, known.encode());
+                    }
+                }
                 Decision::Rejected(Rejection::Deleted) => {
                     state.conflicts.push(ConflictState {
                         id: op.record_id,
@@ -726,13 +837,31 @@ impl Engine {
                     self.save(key, state).await?;
                     return Err(RemoteError::Superseded.into());
                 }
-                Decision::Rejected(_) => {
-                    state.last_error = Some(RemoteError::InvalidResponse);
-                }
+                // Only this operation's ID was refused: the next cycle queues
+                // the same change under a new one.
+                Decision::Rejected(Rejection::IdempotencyConflict) => {}
+                Decision::Rejected(
+                    Rejection::InvalidRecord
+                    | Rejection::Immutable
+                    | Rejection::HistoryNotEnrolled
+                    | Rejection::UnsupportedVersion,
+                ) => Self::refuse(state, op, Refusal::Invalid),
             }
             self.save(key, state).await?;
         }
         Ok(Cycle::Synced)
+    }
+
+    fn refuse(state: &mut AccountState, op: Operation, reason: Refusal) {
+        state.refused.insert(
+            op.record_id,
+            RefusedState {
+                category: op.category,
+                local: op.content.map(|d| d.encode()),
+                reason,
+                at_ms: local::now_ms(),
+            },
+        );
     }
 
     fn stop(state: &mut AccountState, category: Category) {
@@ -741,6 +870,7 @@ impl Engine {
             .outbox
             .retain(|op| Operation::decode(op).is_ok_and(|op| op.category != category));
         state.conflicts.retain(|c| c.category != category);
+        state.refused.retain(|_, r| r.category != category);
         let notice = Notice::CategoryStopped(category);
         if !state.notices.contains(&notice) {
             state.notices.push(notice);
@@ -750,6 +880,7 @@ impl Engine {
         state.joined.clear();
         state.outbox.clear();
         state.conflicts.clear();
+        state.refused.clear();
         state.known.clear();
         state.account_epoch = None;
         if !state.notices.contains(&notice) {
@@ -851,6 +982,20 @@ impl Engine {
             self.save(key, &state).await?;
         }
         Ok(())
+    }
+
+    /// "Sync now": the next cycle also tries the changes the account refused.
+    pub async fn retry_refused(&self, key: &AccountRef) -> Result<(), ApiError> {
+        let _guard = self.lock.lock().await;
+        let mut state = self.load(key).await?;
+        if state.refused.values().all(|r| r.at_ms == 0) {
+            return Ok(());
+        }
+        // Kept until the cycle runs, so the notice does not blink away offline.
+        for refused in state.refused.values_mut() {
+            refused.at_ms = 0;
+        }
+        self.save(key, &state).await
     }
 
     pub async fn dismiss_notices(&self, key: &AccountRef) -> Result<(), ApiError> {

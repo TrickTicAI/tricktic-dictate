@@ -464,7 +464,7 @@ internal object Account {
         }
         Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             status.problem?.let { Text(problem(it), style = W.type.small, color = c.bad, modifier = Modifier.testTag("sync-problem")) }
-            if (status.failed > 0) Text("${status.failed} change${if (status.failed == 1) "" else "s"} couldn't sync and stay only on this phone. Editing them again retries.", style = W.type.small, color = c.text2)
+            if (status.failed > 0) Text("${status.failed} change${if (status.failed == 1) "" else "s"} couldn't sync and ${if (status.failed == 1) "stays" else "stay"} only on this phone. Everything else keeps syncing. Sync now tries again.", style = W.type.small, color = c.text2)
             if (status.detached > 0) Text("${status.detached} earlier change${if (status.detached == 1) " was" else "s were"} not sent because sync was turned off or reset.", style = W.type.small, color = c.text2)
             if (status.quarantined > 0) Text("${status.quarantined} item${if (status.quarantined == 1) "" else "s"} in your account came from a newer version and weren't applied. Update $PRODUCT_NAME to use them.", style = W.type.small, color = c.text2)
         }
@@ -496,7 +496,7 @@ internal object Account {
         "offline" -> "You're offline. Changes are saved on this phone and sync when you're back online."
         "quota" -> "Your account reached today's storage limit. Sync resumes later; nothing is lost."
         "not_set_up" -> "Cloud storage isn't set up for this build yet. Nothing was uploaded."
-        "denied" -> "Your account refused this change. Try Sync now; if it keeps happening, turn sync off and on again."
+        "denied" -> "Your account refused the connection. Changes are saved on this phone. Try Sync now again later."
         "reauth" -> "Sign in again to keep syncing. Changes are kept on this phone."
         "turned_off" -> "Sync was turned off for your account on another device or by a cloud deletion. Changes that were waiting weren't sent."
         "account_unavailable" -> "This account is unavailable or being deleted. Sync stopped; everything on this phone is kept."

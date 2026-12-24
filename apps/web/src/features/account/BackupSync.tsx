@@ -3,12 +3,14 @@ import { Dialog } from '../shell/Dialog';
 import { Group, Row } from '../settings/controls';
 import { isMac } from '../settings/platform';
 import {
-  REASON, SETTING_LABEL, describe, describeEntry, notAppliedMessage, portableBridge, portableMessage,
-  type Category, type Choice, type Disposition, type Preview, type PortableStatus, type Receipt, type SyncPreview,
+  REASON, SETTING_LABEL, describe, describeEntry, notAppliedMessage, portableBridge, portableMessage, syncOutcome,
+  type Category, type Choice, type Disposition, type Preview, type PortableStatus, type Receipt, type Refused, type SyncPreview,
 } from './portable';
 
 const CATEGORY_LABEL: Record<Category, string> = { settings: 'Settings', dictionary: 'Dictionary' };
 const both = (): Category[] => ['settings', 'dictionary'];
+interface Note { tone?: 'alert'; text: string }
+type Run = (action: () => Promise<string | Note | null>) => Promise<void>;
 
 /**
  * Settings → Account → Backup. Export and import need no account and work in
@@ -21,17 +23,20 @@ export function BackupSync({ status, signedIn, onChanged }: {
   onChanged: () => void;
 }) {
   const device = isMac() ? 'this Mac' : 'this PC';
-  const [note, setNote] = useState<{ tone?: 'alert'; text: string } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  // Sync reports beside its own buttons, not in the backup group above them.
+  const [syncNote, setSyncNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   if (!status) return null;
-  const run = async (action: () => Promise<string | null>) => {
-    setBusy(true); setNote(null);
-    try { const text = await action(); if (text) setNote({ text }); }
-    catch (cause) { setNote({ tone: 'alert', text: portableMessage(cause) }); }
+  const runIn = (show: (note: Note | null) => void): Run => async (action) => {
+    setBusy(true); show(null);
+    try { const result = await action(); if (result) show(typeof result === 'string' ? { text: result } : result); }
+    catch (cause) { show({ tone: 'alert', text: portableMessage(cause) }); }
     finally { setBusy(false); onChanged(); }
   };
+  const run = runIn(setNote);
   const last = status.last_import;
   const undoable = !!last && last.current_revision === last.local_revision;
 
@@ -81,11 +86,11 @@ export function BackupSync({ status, signedIn, onChanged }: {
       </Group>
 
       {status.sync_available && signedIn && (
-        <SyncGroup status={status} busy={busy} run={run} onSetup={() => setSyncing(true)} device={device} />
+        <SyncGroup status={status} busy={busy} run={runIn(setSyncNote)} note={syncNote} onSetup={() => setSyncing(true)} device={device} />
       )}
 
       {importing && <ImportDialog onClose={() => { setImporting(false); onChanged(); }} onDone={(text) => setNote({ text })} />}
-      {syncing && <SyncDialog onClose={() => { setSyncing(false); onChanged(); }} onDone={(text) => setNote({ text })} />}
+      {syncing && <SyncDialog onClose={() => { setSyncing(false); onChanged(); }} onDone={(text) => setSyncNote({ text })} />}
     </>
   );
 }
@@ -95,19 +100,32 @@ function ago(ms: number) {
   return minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : new Date(ms).toLocaleString();
 }
 
-function SyncGroup({ status, busy, run, onSetup, device }: {
+function describeRefused(change: Refused) {
+  if (change.key) return `${SETTING_LABEL[change.key]}: ${describe(change.key, change.local)}`;
+  return change.local === null ? 'A deleted dictionary entry' : `Dictionary: ${describeEntry(change.local as never)}`;
+}
+
+function SyncGroup({ status, busy, run, note, onSetup, device }: {
   status: PortableStatus;
   busy: boolean;
-  run: (action: () => Promise<string | null>) => Promise<void>;
+  run: Run;
+  note: Note | null;
   onSetup: () => void;
   device: string;
 }) {
   const sync = status.sync;
   const joined = sync?.joined ?? [];
+  const refused = sync?.refused ?? [];
   const [confirmOff, setConfirmOff] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const syncNow = async () => {
+    setSyncing(true);
+    await run(async () => { await portableBridge.syncControl('now'); return syncOutcome((await portableBridge.status()).sync); });
+    setSyncing(false);
+  };
   const notices = sync?.notices ?? [];
   return (
-    <Group title="Sync between devices">
+    <Group title="Sync between devices" note={note?.text} noteTone={note?.tone}>
       {notices.length > 0 && (
         <Row
           title="Sync changed elsewhere"
@@ -136,11 +154,22 @@ function SyncGroup({ status, busy, run, onSetup, device }: {
               <br />Changes are saved on {device} first. Sync never runs a transcription, downloads a model or pastes text.
             </>}
           >
-            <button type="button" className="button" disabled={busy || sync?.paused} onClick={() => void run(async () => { await portableBridge.syncControl('now'); return null; })}>Sync now</button>
+            <button type="button" className="button" disabled={busy || sync?.paused} onClick={() => void syncNow()}>{syncing ? 'Syncing…' : 'Sync now'}</button>
             <button type="button" className="button" disabled={busy} onClick={() => void run(async () => { await portableBridge.syncControl(sync?.paused ? 'resume' : 'pause'); return null; })}>
               {sync?.paused ? 'Resume' : 'Pause on this device'}
             </button>
           </Row>
+          {refused.length > 0 && (
+            <Row
+              title={`Your account did not accept ${refused.length === 1 ? '1 change' : `${refused.length} changes`}`}
+              detail={<>
+                Everything else keeps syncing. {refused.length === 1 ? 'This change stays' : 'These changes stay'} on {device} and {refused.length === 1 ? 'is' : 'are'} tried again every few hours, or when you press Sync now.
+                {refused.slice(0, 5).map(change => <span key={change.id} className="kept-setting"><br />{describeRefused(change)}</span>)}
+                {refused.length > 5 && <><br />and {refused.length - 5} more</>}
+              </>}
+              stacked
+            />
+          )}
           {(sync?.conflicts ?? []).map(conflict => (
             <Row
               key={conflict.id}

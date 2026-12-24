@@ -135,6 +135,7 @@ impl Firestore {
                 Failure::Remote(RemoteError::Busy)
             }
             (s, _) if s.is_server_error() => Failure::Remote(RemoteError::Offline),
+            (StatusCode::BAD_REQUEST, _) => Failure::Invalid,
             _ => Failure::Remote(RemoteError::InvalidResponse),
         })
     }
@@ -338,6 +339,8 @@ enum Failure {
     NotFound,
     Aborted,
     Precondition,
+    /// Firestore itself called the request malformed.
+    Invalid,
     Remote(RemoteError),
 }
 impl Failure {
@@ -346,6 +349,7 @@ impl Failure {
             Self::Remote(e) => e,
             Self::NotFound | Self::Precondition => RemoteError::PermissionDenied,
             Self::Aborted => RemoteError::Busy,
+            Self::Invalid => RemoteError::InvalidResponse,
         }
     }
 }
@@ -493,6 +497,11 @@ impl Remote for Firestore {
                 // Contention, or a concurrent identical retry that created the
                 // receipt first: the next attempt reads it and replies from it.
                 Err(Failure::Aborted | Failure::Precondition) => continue,
+                // This settings or dictionary change can never be stored as it
+                // is; the engine sets it aside. History keeps its own handling.
+                Err(Failure::Invalid) if op.category != super::wire::Category::Transcripts => {
+                    return Ok(Decision::Rejected(super::wire::Rejection::InvalidRecord));
+                }
                 Ok(decision) => {
                     if op.category == super::wire::Category::Transcripts
                         && op.content.is_none()

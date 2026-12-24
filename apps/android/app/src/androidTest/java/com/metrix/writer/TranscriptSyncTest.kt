@@ -26,7 +26,11 @@ class TranscriptSyncTest : InstrumentationTestCase() {
         TranscriptStore.owner = { session.snapshot().account }
     }
     override fun tearDown() { runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }; TranscriptStore.owner = null; sandbox.restore(); super.tearDown() }
-    private fun engine(allowed: Boolean = true, pageSize: Int = 2) = TranscriptSync(context, session, { cloud }, scope, allowed, pageSize, autoContinue = false)
+    private val day = 24 * 60 * 60_000L
+    @Volatile private var clock = 1_000 * day
+    // Every pass checks the account unless a test sets the interval; the clock only moves when a test moves it.
+    private fun engine(allowed: Boolean = true, pageSize: Int = 2, pullIntervalMs: Long = 0, sweepIntervalMs: Long = 7 * day) =
+        TranscriptSync(context, session, { cloud }, scope, allowed, pageSize, autoContinue = false, now = { clock }, pullIntervalMs = pullIntervalMs, sweepIntervalMs = sweepIntervalMs)
     private fun store() = SessionStore(File(context.filesDir, "recordings"), context)
     private fun recording(text: String = "English עברית 🌍", language: String = "mixed"): JSONObject {
         val store = store(); val item = store.create(language); store.finishCapture(item, null)
@@ -47,27 +51,123 @@ class TranscriptSyncTest : InstrumentationTestCase() {
         for (count in listOf(1000, 10000)) {
             sandbox.clear(); cloud.documents.clear()
             recording("synthetic template")
-            val sync = engine(pageSize = 100); sync.enableAndRun()
-            val template = StrictJson.copy(cloud.documents.values.first { it.optString("category") == "transcripts" })
-            cloud.documents.keys.filter { it.startsWith("users/${alice.uid}/records/") }.forEach { cloud.documents.remove(it) }
-            for (i in 1..count) {
-                val id = UUID(0, i.toLong()).toString()
-                val row = StrictJson.copy(template).put("id", id)
-                row.getJSONObject("content").getJSONObject("data").put("attempt_id", id)
-                cloud.documents["users/${alice.uid}/records/$id"] = row
-            }
+            val sync = engine(pageSize = 100, sweepIntervalMs = 0); sync.enableAndRun()
+            seed((1..count).map { UUID(0, it.toLong()).toString() })
             val before = cloud.reads.get()
             runBlocking { sync.runOnce() }
             assertTrue("one sync pass reads one bounded cloud page", cloud.reads.get() - before < 120)
             assertEquals(100, sync.status.value.records.size)
             assertTrue(sync.status.value.moreWork)
-            val restarted = engine(pageSize = 100)
+            val restarted = engine(pageSize = 100, sweepIntervalMs = 0)
             val restartReads = cloud.reads.get()
             runBlocking { restarted.runOnce() }
             assertTrue("restart resumes one page", cloud.reads.get() - restartReads < 120)
             val state = TranscriptDatabase(android.util.AtomicFile(File(AccountWorkspace(context.filesDir).directory(session.snapshot().account!!), "transcripts.json")), setOf("records", "base", "outbox", "excluded", "hidden", "failed", "sent")).load { JSONObject() }
             assertEquals(UUID(0, 200).toString(), state.getString("poll_cursor"))
             assertTrue(restarted.status.value.moreWork)
+        }
+    }
+
+    /** Replaces the account's history with one synthetic original per ID. */
+    private fun seed(ids: List<String>) {
+        val template = StrictJson.copy(cloud.documents.values.first { it.optString("category") == "transcripts" })
+        cloud.documents.keys.filter { it.startsWith("users/${alice.uid}/records/") }.forEach { cloud.documents.remove(it) }
+        ids.forEach { id -> cloud.documents[Planner.record(alice.uid, id)] = StrictJson.copy(template).put("id", id).also { it.getJSONObject("content").getJSONObject("data").put("attempt_id", id) } }
+    }
+    private fun tombstone(id: String) = cloud.documents.getValue(Planner.record(alice.uid, id)).put("revision", 2).put("content", JSONObject().put("state", "deleted"))
+    private fun reads(block: () -> Unit): Int { val before = cloud.reads.get(); block(); return cloud.reads.get() - before }
+    private fun synced(sync: TranscriptSync) = sync.localCopy(session.snapshot().account!!).items
+
+    fun testLargeHistoryIsReadOnceAndThenOnlyItsChanges() {
+        recording("synthetic template"); engine().enableAndRun()
+        val random = java.util.Random(7)
+        val ids = List(6000) { UUID(random.nextLong(), random.nextLong()).toString() }.sorted()
+        seed(ids); sandbox.clear()
+        val quarter = 15 * 60_000L
+        val sync = engine(pageSize = 100, pullIntervalMs = quarter)
+        val first = reads { sync.enableAndRun("future_only") }
+        assertEquals(6000, synced(sync)); assertTrue("one complete read: $first", first in 6000..6500)
+
+        // Nothing new: between checks only the account and this phone's own document, then a few counts.
+        assertTrue(reads { sync.pass() } <= 3)
+        clock += quarter
+        val idle = reads { sync.pass() }
+        assertTrue("idle check: $idle", idle <= 40)
+
+        // One new transcript, one deletion and both at once inside the same range of IDs.
+        val added = UUID(random.nextLong(), random.nextLong()).toString()
+        cloud.documents[Planner.record(alice.uid, added)] = StrictJson.copy(cloud.documents.getValue(Planner.record(alice.uid, ids[0]))).put("id", added)
+            .also { it.getJSONObject("content").getJSONObject("data").put("attempt_id", added) }
+        clock += quarter
+        val one = reads { sync.pass() }
+        assertEquals(6001, synced(sync)); assertTrue("one new record: $one", one <= 120)
+        tombstone(ids[3000]); clock += quarter
+        val deleted = reads { sync.pass() }
+        assertEquals(6000, synced(sync)); assertTrue("one deletion: $deleted", deleted <= 120)
+        val swap = ids[3001].dropLast(1) + if (ids[3001].last() == '0') "1" else "0"
+        cloud.documents[Planner.record(alice.uid, swap)] = StrictJson.copy(cloud.documents.getValue(Planner.record(alice.uid, ids[0]))).put("id", swap)
+            .also { it.getJSONObject("content").getJSONObject("data").put("attempt_id", swap) }
+        tombstone(ids[3001]); clock += quarter; sync.pass()
+        assertEquals(6000, synced(sync))
+
+        // Its own uploads need no search, a restart keeps what was seen, and refresh() does not wait.
+        recording("local"); sync.pass(); clock += quarter
+        val restarted = engine(pageSize = 100, pullIntervalMs = quarter)
+        val after = reads { restarted.pass() }
+        assertEquals(6001, synced(restarted)); assertTrue("after a restart: $after", after <= 40)
+        tombstone(ids[10]); restarted.pass(); assertEquals("not due yet", 6001, synced(restarted))
+        runBlocking { restarted.refresh().join() }; assertEquals(6000, synced(restarted))
+
+        // The weekly complete read is the only other full cost.
+        clock += 7 * day
+        assertTrue(reads { restarted.pass() } > 6000)
+        clock += quarter; assertTrue(reads { restarted.pass() } <= 40)
+    }
+
+    fun testRefusedCountsFallBackToOneCompleteReadADay() {
+        recording("synthetic template"); engine().enableAndRun()
+        val ids = (1..300).map { UUID(0, it.toLong()).toString() }
+        seed(ids); sandbox.clear()
+        val sync = engine(pageSize = 100); sync.enableAndRun("future_only")
+        cloud.refuseCounts = true; tombstone(ids[5])
+        repeat(20) { clock += 15 * 60_000L; assertTrue(reads { sync.pass() } < 10) }
+        assertEquals(null, sync.status.value.problem); assertEquals(300, synced(sync))
+        clock += day; sync.pass(); sync.pass()
+        assertEquals(299, synced(sync))
+    }
+
+    fun testAnInterruptedCheckIsRepeated() {
+        recording("synthetic template"); engine().enableAndRun()
+        val ids = (1..50).map { UUID(0, it.toLong()).toString() }
+        seed(ids); sandbox.clear()
+        val sync = engine(pageSize = 100, pullIntervalMs = 15 * 60_000L); sync.enableAndRun("future_only")
+        tombstone(ids[5]); cloud.offline = true
+        runBlocking { sync.refresh().join() }
+        assertEquals("offline", sync.status.value.problem)
+        cloud.offline = false; sync.pass()
+        assertEquals("the retry still owes the check", 49, synced(sync))
+    }
+
+    fun testHistoryCheckFindsEveryDifferenceInRandomHistories() {
+        val random = java.util.Random(42)
+        repeat(300) { round ->
+            fun id() = UUID(random.nextLong(), random.nextLong()).toString()
+            val known = sortedMapOf<String, Long>()
+            repeat(random.nextInt(1200)) { known[id()] = if (random.nextInt(10) == 0) 2L else 1L }
+            val cloudNow = java.util.TreeMap(known)
+            // Writer only adds records and tombstones them. A record that vanishes, which only a manual
+            // edit of the database could cause, is found unless a new one takes its place.
+            if (round % 4 == 0) known.keys.toList().shuffled(random).take(random.nextInt(3)).forEach(cloudNow::remove)
+            else repeat(random.nextInt(5)) { cloudNow[id()] = 1L }
+            known.keys.toList().shuffled(random).take(random.nextInt(5)).forEach { if (it in cloudNow) cloudNow[it] = 2L }
+            fun range(map: Map<String, Long>, after: String?, through: String?) = map.filterKeys { (after == null || it > after) && (through == null || it <= through) }
+            val seen = java.util.TreeMap(known)
+            runBlocking {
+                HistoryCheck.run(known.toList(),
+                    count = { after, through, unchanged -> range(cloudNow, after, through).values.count { !unchanged || it == 1L }.coerceAtMost(500) },
+                    read = { after, through -> range(seen, after, through).keys.forEach(seen::remove); seen.putAll(range(cloudNow, after, through)) })
+            }
+            assertTrue("round $round: ${(cloudNow.entries - seen.entries) + (seen.entries - cloudNow.entries)}", cloudNow == seen)
         }
     }
 
@@ -193,8 +293,8 @@ class TranscriptSyncTest : InstrumentationTestCase() {
         recording(); engine().enableAndRun()
         sandbox.clear()
         val wrapped = object : CloudStore by cloud {
-            override suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int): List<JSONObject> {
-                val page = cloud.records(token, uid, category, after, limit)
+            override suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int, through: String?): List<JSONObject> {
+                val page = cloud.records(token, uid, category, after, limit, through)
                 session.signOut(LocalCopy.LEAVE)
                 return page
             }

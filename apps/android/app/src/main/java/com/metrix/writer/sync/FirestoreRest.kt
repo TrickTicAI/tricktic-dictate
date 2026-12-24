@@ -21,8 +21,14 @@ interface CloudStore {
      */
     suspend fun <T> transaction(token: String, block: suspend (read: suspend (String) -> JSONObject?) -> Pair<T, List<Planner.Write>>): T
     suspend fun get(token: String, path: String): JSONObject?
-    /** One page of `users/{uid}/records` in [category], ordered by ID after [after]. Never a listener. */
-    suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int): List<JSONObject>
+    /** One page of `users/{uid}/records` in [category], ordered by ID after [after] and up to [through]. Never a listener. */
+    suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int, through: String? = null): List<JSONObject>
+    /**
+     * How many records of [category] have an ID after [after] and up to [through], at most
+     * [Planner.MAX_LIST_LIMIT]. With [unchanged], only records still at their first revision.
+     * Costs one read however many records it counts, where [records] costs one read each.
+     */
+    suspend fun count(token: String, uid: String, category: String, after: String?, through: String?, unchanged: Boolean): Int
 }
 
 /**
@@ -104,16 +110,32 @@ class FirestoreRest(projectId: String, origin: String = "https://firestore.googl
 
     override suspend fun get(token: String, path: String) = read(token, path).first
 
-    override suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int): List<JSONObject> {
+    private fun equal(field: String, value: Any) = JSONObject().put("fieldFilter", JSONObject().put("field", JSONObject().put("fieldPath", field)).put("op", "EQUAL").put("value", encode(value)))
+    private fun cursor(uid: String, id: String, before: Boolean) = JSONObject().put("before", before)
+        .put("values", JSONArray().put(JSONObject().put("referenceValue", "$root/${Planner.record(uid, id)}")))
+    /** Records matching [where] in ID order. The rules refuse a list or count without this limit. */
+    private fun query(uid: String, where: JSONObject, after: String?, through: String?, limit: Int): JSONObject {
         require(limit in 1..Planner.MAX_LIST_LIMIT)
-        val parent = Planner.account(uid)
-        val query = JSONObject().put("from", JSONArray().put(JSONObject().put("collectionId", "records")))
-            .put("where", JSONObject().put("fieldFilter", JSONObject().put("field", JSONObject().put("fieldPath", "category")).put("op", "EQUAL").put("value", JSONObject().put("stringValue", category))))
+        return JSONObject().put("from", JSONArray().put(JSONObject().put("collectionId", "records"))).put("where", where)
             .put("orderBy", JSONArray().put(JSONObject().put("field", JSONObject().put("fieldPath", "__name__")).put("direction", "ASCENDING")))
             .put("limit", limit)
-        after?.let { query.put("startAt", JSONObject().put("before", false).put("values", JSONArray().put(JSONObject().put("referenceValue", "$root/${Planner.record(uid, it)}")))) }
-        val rows = call(token, "POST", "$api/$parent:runQuery", JSONObject().put("structuredQuery", query)) as JSONArray
+            .apply { after?.let { put("startAt", cursor(uid, it, before = false)) }; through?.let { put("endAt", cursor(uid, it, before = false)) } }
+    }
+
+    override suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int, through: String?): List<JSONObject> {
+        val rows = call(token, "POST", "$api/${Planner.account(uid)}:runQuery", JSONObject().put("structuredQuery", query(uid, equal("category", category), after, through, limit))) as JSONArray
         return (0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("document")?.let { document -> decodeFields(document.optJSONObject("fields")) } }
+    }
+
+    override suspend fun count(token: String, uid: String, category: String, after: String?, through: String?, unchanged: Boolean): Int {
+        val where = if (!unchanged) equal("category", category) else JSONObject().put("compositeFilter", JSONObject().put("op", "AND")
+            .put("filters", JSONArray().put(equal("category", category)).put(equal("revision", 1L))))
+        val query = query(uid, where, after, through, Planner.MAX_LIST_LIMIT)
+        val rows = call(token, "POST", "$api/${Planner.account(uid)}:runAggregationQuery", JSONObject().put("structuredAggregationQuery", JSONObject()
+            .put("structuredQuery", query).put("aggregations", JSONArray().put(JSONObject().put("alias", "n").put("count", JSONObject()))))) as JSONArray
+        val total = (0 until rows.length()).firstNotNullOfOrNull { rows.getJSONObject(it).optJSONObject("result") }
+            ?.optJSONObject("aggregateFields")?.optJSONObject("n")?.let(::decode) as? Long ?: throw CloudFailure(CloudFailure.Kind.INVALID)
+        return total.toInt()
     }
 
     companion object {

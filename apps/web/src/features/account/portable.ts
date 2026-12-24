@@ -39,12 +39,15 @@ export type Receipt =
 export interface SyncPreview { preview: Preview; cloud: Partial<Record<Category, number>>; uploads: Partial<Record<Category, number>>; enabled: Record<Category, boolean> }
 export type RemoteError = 'offline' | 'busy' | 'permission_denied' | 'reauth_required' | 'superseded' | 'invalid_response' | 'storage_failed';
 export interface Conflict { id: string; category: Category; key: SettingKey | null; local: unknown; remote: unknown }
+/** A change the account did not accept. It stays on this computer; the rest keeps syncing. */
+export interface Refused { id: string; category: Category; key: SettingKey | null; local: unknown; reason: 'denied' | 'invalid' }
 export interface SyncStatus {
   joined: Category[];
   paused: boolean;
   consent: Record<Category, boolean> | null;
   pending: number;
   conflicts: Conflict[];
+  refused: Refused[];
   last_success_ms: number | null;
   last_error: RemoteError | null;
   notices: ({ kind: 'category_stopped'; category: Category } | { kind: 'account_reset' })[];
@@ -128,18 +131,30 @@ export function portableMessage(cause: unknown): string {
     case 'invalid_file': return 'That file is not a Writer settings file, or it is damaged. Nothing was changed.';
     case 'unsupported_version': return `That file was made by a newer version of ${PRODUCT_NAME}. Update this app to import it. Nothing was changed.`;
     case 'not_signed_in': return 'Sign in with Google first.';
+    case 'timed_out':
     case 'offline': return 'Your account could not be reached. Check your connection; everything on this computer keeps working.';
     case 'busy': return 'The sync service is busy. It will try again automatically.';
-    case 'permission_denied': return 'Your account refused this change. Open sync setup again to see its current state.';
+    case 'permission_denied': return 'Your account refused the connection. Your changes are saved on this computer. Try again later.';
     case 'reauth_required': return 'Sign in again with the same Google account to continue syncing.';
     case 'superseded': return 'The signed-in account changed while this was running. Nothing was applied.';
     case 'consent_changed': return 'Sync was changed on another device meanwhile. Start again to see the current state.';
     case 'not_previewed': return 'This preview is no longer current. Start again.';
     case 'storage_failed': return 'History could not be saved. Check free space and folder permissions; original recordings are retained.';
     case 'invalid_response': return 'The sync service sent an unexpected reply. Nothing was applied.';
+    case 'not_configured':
+    case 'provider_rejected':
     case 'unavailable': return 'Backup and sync are unavailable right now.';
     default: return kind && kind.length < 300 ? kind : 'That did not work. Nothing was changed.';
   }
+}
+/** How "Sync now" went, once its cycle has finished. */
+export function syncOutcome(sync: SyncStatus | null): { tone?: 'alert'; text: string } {
+  if (!sync) return { tone: 'alert', text: portableMessage('not_signed_in') };
+  if (sync.last_error) return { tone: 'alert', text: portableMessage(sync.last_error) };
+  if (sync.refused.length) return { tone: 'alert', text: 'Synced, except for the changes your account did not accept. They are listed above.' };
+  if (sync.pending) return { text: `Still syncing: ${sync.pending} change${sync.pending === 1 ? '' : 's'} waiting to upload.` };
+  if (sync.conflicts.length) return { text: 'Synced. Some items were changed on two devices; choose above which version to keep.' };
+  return { text: 'Everything is synced.' };
 }
 export function notAppliedMessage(reason: Extract<Receipt, { state: 'not_applied' }>['reason']): string {
   switch (reason) {

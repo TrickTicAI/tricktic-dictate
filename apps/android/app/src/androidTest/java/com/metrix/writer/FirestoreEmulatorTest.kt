@@ -15,7 +15,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -64,6 +66,12 @@ class FirestoreEmulatorTest : InstrumentationTestCase() {
     private fun records(uid: String) = runBlocking { listOf("settings", "dictionary").flatMap { rest.records("owner", uid, it, null, 500) } }.associateBy { it.getString("id") }
     private fun store() = PortableStore(context)
 
+    /** One pass moves a bounded amount of history; the engine then continues by itself until a sweep ends. */
+    private suspend fun com.metrix.writer.sync.TranscriptSync.settle() {
+        runOnce()
+        withTimeout(30_000) { status.first { !it.moreWork || it.problem != null } }
+    }
+
     fun testTranscriptRoundTripAndFamilyDeletionUnderRealRules() {
         if (host == null) return
         val session = AccountSession(SyncIdentity(alice, ::token), scope)
@@ -76,26 +84,71 @@ class FirestoreEmulatorTest : InstrumentationTestCase() {
             .put("status", JSONObject().put("state", "succeeded").put("result", JSONObject().put("transcript", JSONObject().put("raw_text", "שלום English 🌍"))))
             .put("dictionary_text", "corrected עברית").put("cleaned_text", "cleaned English"))
         store.save(item)
-        runBlocking { sync.enable("include_existing"); sync.runOnce() }
+        runBlocking { sync.enable("include_existing"); sync.settle() }
         assertEquals(null, sync.status.value.problem)
         assertEquals(3, sync.status.value.records.size)
         val original = sync.status.value.records.first { it.getJSONObject("content").getJSONObject("data").getString("kind") == "original" }
-        runBlocking { sync.edit(original.getString("id"), "user edit עברית"); sync.runOnce() }
+        runBlocking { sync.edit(original.getString("id"), "user edit עברית"); sync.settle() }
         assertEquals(null, sync.status.value.problem)
         assertEquals(4, sync.status.value.records.size)
         val before = sync.status.value.records.map { com.metrix.writer.sync.StrictJson.canonical(it) }.toSet()
         sandbox.clear()
         val fresh = com.metrix.writer.sync.TranscriptSync(context, session, { rest }, scope, true, 2)
-        runBlocking { fresh.enable("future_only"); fresh.runOnce() }
+        runBlocking { fresh.enable("future_only"); fresh.settle() }
         assertEquals(null, fresh.status.value.problem)
         assertEquals(before, fresh.status.value.records.map { com.metrix.writer.sync.StrictJson.canonical(it) }.toSet())
         assertFalse(java.io.File(context.filesDir, "recordings").exists())
-        runBlocking { fresh.delete(original.getString("id")); fresh.runOnce(); fresh.runOnce() }
+        runBlocking { fresh.delete(original.getString("id")); fresh.settle(); fresh.settle() }
         assertEquals(null, fresh.status.value.problem)
         assertTrue(fresh.status.value.records.isEmpty())
         val documents = runBlocking { rest.records("owner", alice.uid, "transcripts", null, 500) }
         assertEquals(4, documents.size)
         assertTrue(documents.all { it.getJSONObject("content").getString("state") == "deleted" })
+    }
+
+    fun testHistoryChangesAreFoundByCountsUnderTheRealRules() {
+        if (host == null) return
+        val session = AccountSession(SyncIdentity(alice, ::token), scope)
+        val store = SessionStore(java.io.File(context.filesDir, "recordings"), context)
+        fun record(text: String) {
+            val item = store.create("en"); store.finishCapture(item, null)
+            val options = JSONObject().put("selection", JSONObject().put("provider", "gemini").put("model", "synthetic-stt"))
+                .put("input_language", "en").put("output_language", JSONObject().put("mode", "preserve"))
+            item.getJSONArray("attempts").put(JSONObject().put("id", UUID.randomUUID().toString()).put("request", JSONObject().put("options", options))
+                .put("status", JSONObject().put("state", "succeeded").put("result", JSONObject().put("transcript", JSONObject().put("raw_text", text)))))
+            store.save(item)
+        }
+        repeat(5) { record("synthetic $it") }
+        // Counts what the engine lists, so a silent return to complete reads fails here.
+        val listed = java.util.concurrent.atomic.AtomicInteger()
+        val counted = object : com.metrix.writer.sync.CloudStore by rest {
+            override suspend fun records(token: String, uid: String, category: String, after: String?, limit: Int, through: String?) =
+                rest.records(token, uid, category, after, limit, through).also { listed.addAndGet(it.size) }
+        }
+        val sync = com.metrix.writer.sync.TranscriptSync(context, session, { counted }, scope, pullIntervalMs = 0)
+        runBlocking { sync.enable("include_existing"); sync.settle() }
+        assertEquals(null, sync.status.value.problem); assertEquals(5, sync.status.value.records.size)
+        listed.set(0); runBlocking { sync.settle() }
+        assertEquals(null, sync.status.value.problem); assertEquals("nothing changed, nothing listed", 0, listed.get())
+
+        // Another device deletes one through the rules.
+        val target = sync.status.value.records[2]
+        val transcripts = owner(Planner.account(alice.uid))!!.getJSONObject("consent").getJSONObject("transcripts")
+        val op = JSONObject().put("schema_version", 1).put("uid", alice.uid).put("account_epoch", 1).put("consent_generation", transcripts.getLong("generation"))
+            .put("category", "transcripts").put("history_enrollment_id", transcripts.getJSONObject("history").getString("enrollment_id"))
+            .put("operation_id", UUID.randomUUID().toString()).put("device_id", "22222222-2222-4222-8222-000000000001").put("record_id", target.getString("id"))
+            .put("origin_device_id", target.getString("origin_device_id")).put("base_revision", 1).put("content", JSONObject().put("state", "deleted"))
+        assertEquals("acknowledged", runBlocking { rest.transaction(token(alice.uid)) { read -> Planner.plan(alice.uid, op, read = read).let { it to it.writes } } }.status)
+        runBlocking { sync.settle() }
+        assertEquals(null, sync.status.value.problem); assertEquals(4, sync.status.value.records.size)
+
+        val ids = sync.status.value.records.map { it.getString("id") }.sorted()
+        runBlocking {
+            assertEquals(5, rest.count(token(alice.uid), alice.uid, "transcripts", null, null, false))
+            assertEquals(4, rest.count(token(alice.uid), alice.uid, "transcripts", null, null, true))
+            assertEquals(2, rest.count(token(alice.uid), alice.uid, "transcripts", ids[0], ids[2], true))
+        }
+        try { runBlocking { rest.count(token(bob.uid), alice.uid, "transcripts", null, null, false) }; fail() } catch (failure: CloudFailure) { assertEquals(CloudFailure.Kind.DENIED, failure.kind) }
     }
 
     fun testEnableUploadPullConflictAndResolveUnderTheRealRules() {

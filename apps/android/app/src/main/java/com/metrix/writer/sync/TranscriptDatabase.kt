@@ -96,6 +96,10 @@ internal class TranscriptDatabase(private val source: AtomicFile, private val fi
     fun keys(field: String, limit: Int): List<String> = open().use { db ->
         db.rawQuery("SELECT key FROM entries WHERE field=? ORDER BY sequence,key LIMIT ?", arrayOf(field, limit.toString())).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
     }
+    /** Every saved number in [field], ordered by key. */
+    fun numbers(field: String): List<Pair<String, Long>> = open().use { db ->
+        db.rawQuery("SELECT key,value FROM entries WHERE field=? ORDER BY key", arrayOf(field)).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1).toLong()) } }
+    }
     fun pendingKeys(field: String): Set<String> = dirty.filter { it.first == field }.map { it.second }.toSet()
     fun family(field: String, original: String): Set<String> = open().use { db ->
         db.rawQuery("SELECT key FROM entries WHERE field=? AND (key=? OR original=?)", arrayOf(field, original, original)).use { rows ->

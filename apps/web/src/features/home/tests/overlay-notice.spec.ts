@@ -9,9 +9,10 @@ import { expect, test, type Page } from '@playwright/test';
 async function setup(page: Page) {
   await page.addInitScript(() => {
     const listeners: Record<string, (event: { payload: unknown }) => void> = {};
-    Object.assign(window, { overlayFixture: { listeners }, __TAURI__: {
+    const actions: string[] = [];
+    Object.assign(window, { overlayFixture: { listeners, actions }, __TAURI__: {
       event: { listen: async (name: string, listener: (event: { payload: unknown }) => void) => { listeners[name] = listener; } },
-      core: { invoke: async () => {} },
+      core: { invoke: async (_: string, args: { action: string }) => { actions.push(args.action); } },
     } });
   });
   await page.setViewportSize({ width: 112, height: 44 });
@@ -143,4 +144,46 @@ test('an empty dictation is a calm notice without Retry, and a real failure stil
   await expect(page.locator('body')).not.toHaveAttribute('data-empty', '');
   await page.locator('section').hover();
   await expect(page.locator('[data-action=retry]')).toBeVisible();
+});
+
+const dismissals = (page: Page) => page.evaluate(() =>
+  (window as unknown as { overlayFixture: { actions: string[] } }).overlayFixture.actions.filter((action) => action === 'dismiss').length);
+
+for (const error_code of ['silent_recording', 'no_speech', 'audio_missing']) {
+  test(`${error_code} leaves by itself after four seconds, even with auto-dismiss off`, async ({ page }) => {
+    await page.clock.install();
+    await setup(page);
+    await emit(page, 'writer-preferences', { auto_dismiss: false, completion_hold_ms: 1200, visibility: 'recording', scale: 1 });
+    await emit(page, 'writer-session', { ...snapshot('error'), error_code });
+    await page.clock.runFor(3000);
+    expect(await dismissals(page)).toBe(0);
+    await page.clock.runFor(1500);
+    expect(await dismissals(page)).toBe(1);
+  });
+}
+
+test('a real failure stays until it is dismissed', async ({ page }) => {
+  await page.clock.install();
+  await setup(page);
+  // It also replaces a pending no-speech timer.
+  await emit(page, 'writer-session', { ...snapshot('error'), error_code: 'no_speech' });
+  await emit(page, 'writer-session', { ...snapshot('error', 2), error_code: 'invalid_provider_response' });
+  await page.clock.runFor(60_000);
+  expect(await dismissals(page)).toBe(0);
+  await expect(page.locator('#title')).toHaveText('Needs attention');
+});
+
+test('an always-visible panel returns to idle after no speech, and a resync keeps it there', async ({ page }) => {
+  await page.clock.install();
+  await setup(page);
+  await emit(page, 'writer-preferences', { auto_dismiss: true, completion_hold_ms: 1200, visibility: 'always', scale: 1 });
+  const message = { ...snapshot('error'), error_code: 'no_speech' };
+  await emit(page, 'writer-session', message);
+  await expect(page.locator('body')).toHaveAttribute('data-state', 'error');
+  await page.clock.runFor(4500);
+  await expect(page.locator('body')).toHaveAttribute('data-state', 'idle');
+  await expect(page.locator('body')).not.toHaveAttribute('data-empty', '');
+  expect(await dismissals(page)).toBe(0);
+  await emit(page, 'writer-session', message);
+  await expect(page.locator('body')).toHaveAttribute('data-state', 'idle');
 });
